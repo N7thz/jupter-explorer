@@ -1,0 +1,34 @@
+import { invoke } from "@tauri-apps/api/core";
+
+export type Drive = {
+  /** "C:\\" */
+  root: string;
+  /** nome do volume ou "" */
+  label: string;
+  kind: "fixed" | "removable" | "network" | "cdrom" | "other";
+  /** bytes; 0 se indisponível */
+  total: number;
+  /** bytes; 0 se indisponível */
+  free: number;
+};
+
+export const listDrives = () => invoke<Drive[]>("list_drives");
+
+export type DirChange = {
+  /** pasta observada, como foi passada */
+  dir: string;
+};
+
+/**
+ * Passa a observar `path` (troca a anterior: só uma pasta por vez). Emite "dir-changed" (DirChange)
+ * quando algo no 1º nível muda e "dir-gone" (DirChange) se a própria pasta sumir.
+ */
+export const watchDir = (path: string) => invoke<void>("watch_dir", { path });
+export const unwatchDir = () => invoke<void>("unwatch_dir");
+
+/** Abre um arquivo com o programa padrão do Windows. Em erro, rejeita com string em pt-BR. */
+export const openPath = (path: string) => invoke<void>("open_path", { path });
+
+/** Pasta pessoal do usuário e subpastas conhecidas. */
+export const knownFolders = () =>
+  invoke<{ home: string; downloads: string; desktop: string; documents: string }>("known_folders");

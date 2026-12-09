@@ -1,0 +1,50 @@
+/* Componentes do UI SDK estilizados com design/tokens.css (sem o web.css padrão). */
+
+/* Button */
+.btn {
+  display: inline-flex; align-items: center; gap: var(--s2); height: 30px; padding: 0 var(--s3);
+  border-radius: var(--r-row); border: 1px solid var(--line-strong); color: var(--text); white-space: nowrap;
+  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+.btn:hover { background: var(--hover); }
+.btn.primary { background: var(--accent); border-color: transparent; color: var(--accent-text); }
+.btn.primary:hover { background: color-mix(in srgb, var(--accent) 88%, #fff); }
+.btn.ghost { border-color: transparent; color: var(--text-2); }
+.btn.ghost:hover { color: var(--text); }
+.btn[data-disabled] { opacity: .5; cursor: default; }
+.btn[data-pending] { cursor: progress; }
+
+/* Popups compartilhados: menu e tooltip */
+[data-slot="menu-content"], [data-slot="tooltip-content"] {
+  transform-origin: var(--transform-origin);
+  transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+[data-slot="menu-content"][data-starting-style], [data-slot="menu-content"][data-ending-style],
+[data-slot="tooltip-content"][data-starting-style], [data-slot="tooltip-content"][data-ending-style] {
+  opacity: 0; transform: scale(.97);
+}
+
+/* Menu */
+[data-slot="menu-content"] {
+  min-width: 200px; max-height: var(--available-height); overflow: auto;
+  padding: var(--s1); margin: 0; border: 1px solid var(--line-strong); border-radius: var(--r-panel);
+  background: var(--panel); color: var(--text); box-shadow: var(--shadow-dialog); outline: none;
+}
+[data-slot="menu-item"], [data-slot="menu-checkbox-item"], [data-slot="menu-radio-item"] {
+  display: flex; align-items: center; gap: var(--s2); height: 30px; padding: 0 var(--s2);
+  border-radius: var(--r-row); color: var(--text); cursor: default; outline: none;
+}
+[data-slot="menu-item"][data-highlighted], [data-slot="menu-checkbox-item"][data-highlighted],
+[data-slot="menu-radio-item"][data-highlighted] { background: var(--accent-soft); }
+[data-slot="menu-item"][data-disabled] { color: var(--text-3); }
+[data-slot="menu-item-icon"] { display: grid; place-items: center; color: var(--text-2); }
+.menu-kbd { margin-left: auto; padding-left: var(--s4); font: 500 var(--text-xs) var(--font-mono); color: var(--text-3); }
+.menu-sep { height: 1px; margin: var(--s1) 0; background: var(--line); }
+
+/* Tabs: as abas de pasta ficam em app.css (.tab), na barra de título */
+
+/* Tooltip */
+[data-slot="tooltip-content"] {
+  padding: 4px var(--s2); border-radius: var(--r-row); font-size: var(--text-xs);
+  background: var(--text); color: var(--bg); box-shadow: 0 4px 16px rgba(0,0,0,.25);
+}

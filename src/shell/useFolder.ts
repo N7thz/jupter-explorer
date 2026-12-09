@@ -1,0 +1,67 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
+import { listDir } from "../api/fs";
+import { type DirChange, unwatchDir, watchDir } from "../api/system";
+import { type Item, toItems } from "./folder";
+
+export type FolderError = { kind: "denied" | "missing" | "other"; message: string };
+
+const classify = (msg: string): FolderError => ({
+  kind: msg.startsWith("Sem permissão") ? "denied" : msg.startsWith("A pasta não existe") || msg.startsWith("Não é uma pasta") ? "missing" : "other",
+  message: msg,
+});
+
+const FRESH_MS = 2600; // igual à animação .row.new
+
+/** Lista a pasta, observa mudanças nela e destaca o que aparece enquanto está aberta. */
+export function useFolder(path: string) {
+  const [items, setItems] = useState<Item[]>([]);
+  const [error, setError] = useState<FolderError | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
+  const known = useRef<Set<string> | null>(null); // o que já estava na pasta; null = primeira leitura
+  const req = useRef(0);
+
+  const read = useCallback((live: boolean) => {
+    const id = ++req.current;
+    if (!live) { setLoading(true); known.current = null; setFresh(new Set()); }
+    listDir(path)
+      .then((e) => {
+        if (id !== req.current) return;
+        const next = toItems(e);
+        if (live && known.current) {
+          const added = next.filter((it) => !known.current!.has(it.path)).map((it) => it.path);
+          if (added.length) {
+            setFresh((f) => new Set([...f, ...added]));
+            setTimeout(() => setFresh((f) => { const n = new Set(f); added.forEach((p) => n.delete(p)); return n; }), FRESH_MS);
+          }
+        }
+        known.current = new Set(next.map((it) => it.path));
+        setItems(next);
+        setError(null);
+      })
+      .catch((e) => {
+        if (id !== req.current) return;
+        setItems([]);
+        setError(classify(String(e)));
+      })
+      .finally(() => { if (id === req.current) setLoading(false); });
+  }, [path]);
+
+  useEffect(() => {
+    read(false);
+    watchDir(path).catch(() => { /* sem observar, a lista só não atualiza sozinha */ });
+    const offs = [
+      listen<DirChange>("dir-changed", (e) => { if (e.payload.dir === path) read(true); }),
+      listen<DirChange>("dir-gone", (e) => {
+        if (e.payload.dir !== path) return;
+        req.current++;
+        setItems([]);
+        setError({ kind: "missing", message: `A pasta não existe mais: ${path}` });
+      }),
+    ];
+    return () => { offs.forEach((p) => p.then((off) => off())); unwatchDir().catch(() => {}); };
+  }, [path, read]);
+
+  return { path, items, error, loading, fresh, reload: () => read(false) };
+}

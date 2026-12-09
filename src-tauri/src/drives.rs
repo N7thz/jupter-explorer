@@ -1,0 +1,119 @@
+use serde::Serialize;
+use tauri::{AppHandle, Manager};
+use windows_sys::Win32::{
+    Storage::FileSystem::{GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW},
+    System::Diagnostics::Debug::{SEM_FAILCRITICALERRORS, SetThreadErrorMode},
+};
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Drive {
+    root: String,
+    label: String,
+    kind: &'static str,
+    total: u64,
+    free: u64,
+}
+
+#[tauri::command]
+pub async fn list_drives() -> Result<Vec<Drive>, String> {
+    tauri::async_runtime::spawn_blocking(drives)
+        .await
+        .map_err(|e| format!("Falha ao listar as unidades: {e}"))
+}
+
+// shortcut: unidades consultadas em série, rede desconectada atrasa a lista toda; paralelizar se incomodar
+fn drives() -> Vec<Drive> {
+    // sem isto, leitor sem mídia pode abrir a caixa "insira um disco"
+    unsafe { SetThreadErrorMode(SEM_FAILCRITICALERRORS, std::ptr::null_mut()) };
+    let mask = unsafe { GetLogicalDrives() };
+    (0..26u8)
+        .filter(|i| mask & (1 << i) != 0)
+        .map(|i| {
+            let root = format!("{}:\\", (b'A' + i) as char);
+            let wide: Vec<u16> = root.encode_utf16().chain([0]).collect();
+            let mut name = [0u16; 261];
+            let (mut free, mut total) = (0u64, 0u64);
+            // em falha as saídas ficam zeradas, que é o valor de "indisponível"
+            let kind = unsafe {
+                GetVolumeInformationW(
+                    wide.as_ptr(),
+                    name.as_mut_ptr(),
+                    name.len() as u32,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    0,
+                );
+                GetDiskFreeSpaceExW(wide.as_ptr(), &mut free, &mut total, std::ptr::null_mut());
+                GetDriveTypeW(wide.as_ptr())
+            };
+            let len = name.iter().position(|&c| c == 0).unwrap_or(0);
+            Drive {
+                root,
+                label: String::from_utf16_lossy(&name[..len]),
+                // valores DRIVE_* do Win32
+                kind: match kind {
+                    2 => "removable",
+                    3 => "fixed",
+                    4 => "network",
+                    5 => "cdrom",
+                    _ => "other",
+                },
+                total,
+                free,
+            }
+        })
+        .collect()
+}
+
+#[derive(Serialize)]
+pub struct KnownFolders {
+    home: String,
+    downloads: String,
+    desktop: String,
+    documents: String,
+}
+
+#[tauri::command]
+pub fn known_folders(app: AppHandle) -> Result<KnownFolders, String> {
+    let paths = app.path();
+    let text = |p: tauri::Result<std::path::PathBuf>| {
+        p.map(|p| p.to_string_lossy().into_owned())
+            .map_err(|e| format!("Não foi possível localizar as pastas do usuário: {e}"))
+    };
+    Ok(KnownFolders {
+        home: text(paths.home_dir())?,
+        downloads: text(paths.download_dir())?,
+        desktop: text(paths.desktop_dir())?,
+        documents: text(paths.document_dir())?,
+    })
+}
+
+#[tauri::command]
+pub async fn open_path(path: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if !std::path::Path::new(&path).exists() {
+            return Err(format!("O arquivo não existe: {path}"));
+        }
+        tauri_plugin_opener::open_path(&path, None::<&str>)
+            .map_err(|e| format!("Não foi possível abrir {path}: {e}"))
+    })
+    .await
+    .map_err(|e| format!("Falha ao abrir o arquivo: {e}"))?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn disco_do_sistema_na_lista() {
+        let root = std::env::var("SystemDrive").unwrap() + "\\";
+        let list = drives();
+        let c = list.iter().find(|d| d.root == root).unwrap();
+        assert_eq!(c.kind, "fixed");
+        assert!(c.total > 0 && c.free <= c.total);
+    }
+}

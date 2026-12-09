@@ -1,0 +1,113 @@
+use notify::{RecommendedWatcher, RecursiveMode, Watcher};
+use serde::Serialize;
+use std::{
+    path::PathBuf,
+    sync::{
+        Mutex,
+        mpsc::{self, RecvTimeoutError},
+    },
+    thread,
+    time::Duration,
+};
+use tauri::{AppHandle, Emitter, State};
+
+const DEBOUNCE: Duration = Duration::from_millis(150);
+// renomear a própria pasta ou retirar o pendrive pode não gerar evento nenhum
+const POLL: Duration = Duration::from_secs(1);
+
+#[derive(Default)]
+pub struct WatchState(Mutex<Option<RecommendedWatcher>>);
+
+#[derive(Serialize, Clone)]
+struct DirChange {
+    dir: String,
+}
+
+// síncronos de propósito: rodam na ordem das chamadas, então a última pasta pedida é a que fica
+// shortcut: abrir a observação roda na thread principal; mover para fora se travar em pasta de rede
+#[tauri::command]
+pub fn watch_dir(path: String, app: AppHandle, state: State<WatchState>) -> Result<(), String> {
+    let mut current = state.0.lock().unwrap_or_else(|e| e.into_inner());
+    *current = None;
+    let dir = path.clone();
+    *current = Some(watch(&path, move |event| {
+        let _ = app.emit(event, DirChange { dir: dir.clone() });
+    })?);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn unwatch_dir(state: State<WatchState>) {
+    *state.0.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+/// Observa só o 1º nível; para quando o watcher devolvido é solto ou a pasta some.
+fn watch(
+    path: &str,
+    notify: impl Fn(&'static str) + Send + 'static,
+) -> Result<RecommendedWatcher, String> {
+    let fail = |e: notify::Error| format!("Não foi possível observar {path}: {e}");
+    let (tx, rx) = mpsc::channel();
+    // evento ou erro, tanto faz: a interface relista a pasta
+    let mut watcher = notify::recommended_watcher(move |_: notify::Result<notify::Event>| {
+        let _ = tx.send(());
+    })
+    .map_err(fail)?;
+    let dir = PathBuf::from(path);
+    watcher.watch(&dir, RecursiveMode::NonRecursive).map_err(fail)?;
+    thread::spawn(move || {
+        loop {
+            let changed = match rx.recv_timeout(POLL) {
+                Ok(()) => {
+                    // janela fixa: escrita contínua não adia o aviso para sempre
+                    thread::sleep(DEBOUNCE);
+                    while rx.try_recv().is_ok() {}
+                    true
+                }
+                Err(RecvTimeoutError::Timeout) => false,
+                Err(RecvTimeoutError::Disconnected) => break,
+            };
+            if !dir.is_dir() {
+                notify("dir-gone");
+                break;
+            }
+            if changed {
+                notify("dir-changed");
+            }
+        }
+    });
+    Ok(watcher)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn avisa_mudanca_e_pasta_sumida() {
+        let tmp = std::env::temp_dir().join(format!("jupter-watch-{}", std::process::id()));
+        for rename in [false, true] {
+            fs::create_dir_all(&tmp).unwrap();
+            let (tx, rx) = mpsc::channel();
+            let _watcher = watch(tmp.to_str().unwrap(), move |e| {
+                let _ = tx.send(e);
+            })
+            .unwrap();
+            let next = || rx.recv_timeout(Duration::from_secs(5)).unwrap();
+
+            fs::write(tmp.join("a.txt"), b"1").unwrap();
+            assert_eq!(next(), "dir-changed");
+
+            let moved = tmp.with_extension("movida");
+            if rename {
+                fs::rename(&tmp, &moved).unwrap();
+            } else {
+                fs::remove_dir_all(&tmp).unwrap();
+            }
+            while next() != "dir-gone" {}
+            let _ = fs::remove_dir_all(&moved);
+        }
+        assert!(watch(tmp.to_str().unwrap(), |_| {}).is_err());
+    }
+}

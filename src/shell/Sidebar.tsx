@@ -1,0 +1,76 @@
+import { Disc, Download, HardDrive, Home, Network, Search, Usb, X } from "lucide-react";
+import type { Drive } from "../api/system";
+import { kindOf, nameOf } from "./folder";
+import { formatSize } from "./format";
+import { KindIcon } from "./icons";
+
+const I = { size: 16, strokeWidth: 1.5, "aria-hidden": true } as const;
+const DRIVE_ICON = { fixed: HardDrive, removable: Usb, network: Network, cdrom: Disc, other: HardDrive } as const;
+
+export type Known = { home: string; downloads: string; desktop: string; documents: string };
+
+type Props = {
+  current: string;
+  known: Known | null;
+  pinned: string[];
+  recent: string[];
+  drives: Drive[];
+  onGo: (path: string) => void;
+  onRecent: (path: string) => void;
+  onUnpin: (path: string) => void;
+};
+
+const sameDir = (a: string, b: string) => a.replace(/\\+$/, "").toLowerCase() === b.replace(/\\+$/, "").toLowerCase();
+const extOfName = (n: string) => (n.includes(".") ? n.split(".").pop()!.toLowerCase() : "");
+
+export function Sidebar({ current, known, pinned, recent, drives, onGo, onRecent, onUnpin }: Props) {
+  const label = (p: string) =>
+    !known ? nameOf(p)
+    : sameDir(p, known.home) ? "Início"
+    : sameDir(p, known.documents) ? "Documentos"
+    : sameDir(p, known.desktop) ? "Área de trabalho"
+    : nameOf(p);
+  const icon = (p: string) =>
+    known && sameDir(p, known.home) ? <Home {...I} /> : known && sameDir(p, known.downloads) ? <Download {...I} /> : <KindIcon kind="folder" />;
+
+  return (
+    <aside className="side">
+      <div className="brand" data-tauri-drag-region><span className="planet" aria-hidden />Jupter</div>
+      {/* shortcut: a busca Ctrl+K é a Fase 2 */}
+      <button className="search-trigger"><Search {...I} />Buscar em tudo<span className="kbd">Ctrl K</span></button>
+
+      <div className="sec">Fixados</div>
+      {pinned.map((p) => (
+        <div key={p} className={`nav pin${sameDir(p, current) ? " on" : ""}`}>
+          <button className="go" title={p} onClick={() => onGo(p)}>{icon(p)}<span>{label(p)}</span></button>
+          <button className="unpin" aria-label={`Desafixar ${label(p)}`} onClick={() => onUnpin(p)}><X size={12} strokeWidth={1.5} aria-hidden /></button>
+        </div>
+      ))}
+
+      {recent.length > 0 && <div className="sec">Recentes</div>}
+      {recent.map((p) => {
+        const n = nameOf(p);
+        return (
+          <button key={p} className="nav" title={p} onClick={() => onRecent(p)}>
+            <KindIcon kind={kindOf(false, extOfName(n))} /><span>{n}</span>
+          </button>
+        );
+      })}
+
+      <div className="sec">Discos</div>
+      {drives.map((d) => {
+        const Icon = DRIVE_ICON[d.kind];
+        const used = d.total ? Math.round(((d.total - d.free) / d.total) * 100) : 0;
+        const letter = d.root.replace(/\\$/, "");
+        return (
+          <button key={d.root} className={`drive${sameDir(d.root, current) ? " on" : ""}`} title={d.root} onClick={() => onGo(d.root)}>
+            <Icon {...I} />
+            <span>{d.label ? `${d.label} (${letter})` : letter}</span>
+            {d.total > 0 && <span className={`meter${used >= 90 ? " warn" : ""}`}><i style={{ width: `${used}%` }} /></span>}
+            <small>{d.total > 0 ? `${formatSize(d.free)} livres de ${formatSize(d.total)}` : "Sem mídia"}</small>
+          </button>
+        );
+      })}
+    </aside>
+  );
+}

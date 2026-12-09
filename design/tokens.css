@@ -1,0 +1,129 @@
+/* Jupter Explorer · tokens (aprovados em 2026-12-08; roxo + gradiente no mesmo dia, ver DESIGN.md)
+   Tema segue o Windows (prefers-color-scheme); data-theme="light|dark" força um. */
+
+:root {
+  /* tipografia */
+  --font-ui: "Geist", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Geist Mono", "Cascadia Mono", Consolas, monospace;
+  --text-xs: 11px;   /* rótulos de seção, atalhos */
+  --text-mono: 12px; /* caminhos, tamanhos */
+  --text-sm: 13px;   /* listas, corpo */
+  --text-md: 15px;   /* título de painel */
+  --text-lg: 20px;   /* nome do arquivo na prévia */
+  --leading: 20px;
+
+  /* espaço: grade de 4 */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px; --s8: 32px; --s10: 40px;
+  --row-h: 32px;
+  --titlebar-h: 40px;
+  --sidebar-w: 236px;
+  --preview-w: 340px;
+
+  /* cantos */
+  --r-row: 6px;
+  --r-panel: 10px;
+  --r-dialog: 14px;
+  --r-pill: 999px;
+
+  /* movimento */
+  --dur-fast: 120ms;
+  --dur: 180ms;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+
+  /* cores por categoria de arquivo (iguais nos dois temas) */
+  --type-folder: #9B7BF7;
+  --type-image: #3FA66B;
+  --type-video: #D2558A;
+  --type-audio: #C79A1E;
+  --type-doc: #3D7FD9;
+  --type-pdf: #D9483D;
+  --type-sheet: #2E9A57;
+  --type-code: #1E9AA6;
+  --type-archive: #9A7650;
+  --type-3d: #E0884A;
+  --type-other: #8A8699;
+
+  /* gradiente da marca: roxo -> ciano */
+  --grad-from: #7C3AED;
+  --grad-to: #06B6D4;
+  --grad: linear-gradient(135deg, var(--grad-from), var(--grad-to));
+}
+
+/* escuro (padrão quando o Windows está escuro) */
+:root, [data-theme="dark"] {
+  --bg: #0F0D15;
+  --panel: #16141E;
+  --hover: #221F2C;
+  --sidebar: #13111B;
+  --line: #26232F;
+  --line-strong: #34303F;
+  --text: #ECEAF2;
+  --text-2: #A09CB0;
+  --text-3: #6E6A7E;
+  --accent: #8B5CF6;
+  --accent-text: #FFFFFF;
+  --accent-soft: rgba(139, 92, 246, .16);
+  --accent-line: rgba(139, 92, 246, .55);
+  --danger: #F0705F;
+  --danger-soft: rgba(240, 112, 95, .12);
+  --ok: #4CC38A;
+  --glow-1: rgba(124, 58, 237, .55);   /* brilho roxo do fundo */
+  --glow-2: rgba(6, 182, 212, .32);    /* brilho ciano do fundo */
+  --glass: .52;                        /* opacidade dos painéis sobre o brilho */
+  --scrim: rgba(6, 4, 12, .55);
+  --shadow-dialog: 0 24px 64px rgba(0, 0, 0, .5), 0 0 0 1px var(--line-strong);
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg: #F7F6FB;
+    --panel: #FFFFFF;
+    --hover: #EFEDF5;
+    --sidebar: #F3F1F9;
+    --line: #E4E1EC;
+    --line-strong: #D4D0DF;
+    --text: #1B1824;
+    --text-2: #625D72;
+    --text-3: #938EA3;
+    --accent: #7C3AED;
+    --accent-text: #FFFFFF;
+    --accent-soft: rgba(124, 58, 237, .10);
+    --accent-line: rgba(124, 58, 237, .5);
+    --danger: #C8402F;
+    --danger-soft: rgba(200, 64, 47, .09);
+    --ok: #1F9460;
+    --glow-1: rgba(124, 58, 237, .30);
+    --glow-2: rgba(6, 182, 212, .24);
+    --glass: .58;
+    --scrim: rgba(30, 20, 50, .22);
+    --shadow-dialog: 0 24px 64px rgba(40, 20, 80, .18), 0 0 0 1px var(--line-strong);
+  }
+}
+
+[data-theme="light"] {
+  --bg: #F7F6FB;
+  --panel: #FFFFFF;
+  --hover: #EFEDF5;
+  --sidebar: #F3F1F9;
+  --line: #E4E1EC;
+  --line-strong: #D4D0DF;
+  --text: #1B1824;
+  --text-2: #625D72;
+  --text-3: #938EA3;
+  --accent: #7C3AED;
+  --accent-text: #FFFFFF;
+  --accent-soft: rgba(124, 58, 237, .10);
+  --accent-line: rgba(124, 58, 237, .5);
+  --danger: #C8402F;
+  --danger-soft: rgba(200, 64, 47, .09);
+  --ok: #1F9460;
+  --glow-1: rgba(124, 58, 237, .30);
+  --glow-2: rgba(6, 182, 212, .24);
+  --glass: .58;
+  --scrim: rgba(30, 20, 50, .22);
+  --shadow-dialog: 0 24px 64px rgba(40, 20, 80, .18), 0 0 0 1px var(--line-strong);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --dur-fast: 0ms; --dur: 0ms; }
+}
