@@ -5,7 +5,7 @@ import "@fontsource/geist/500.css";
 import "@fontsource/geist/600.css";
 import "@fontsource/geist-mono/400.css";
 import "@fontsource/geist-mono/500.css";
-import "../design/tokens.css";
+import "./tokens.css";
 import "./app.css";
 import "./ui.css";
 import App from "./App";

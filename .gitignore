@@ -30,3 +30,10 @@ dist-ssr
 
 # sidecar gerado por scripts/sidecar.mjs
 /src-tauri/binaries/
+
+# Notas e materiais internos (ficam só no disco)
+/PLANO.md
+/DESIGN.md
+/design/
+/spikes/
+.vscode/
