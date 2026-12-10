@@ -18,12 +18,13 @@ type Props = {
   onGo: (path: string) => void;
   onRecent: (path: string) => void;
   onUnpin: (path: string) => void;
+  onSearch: () => void;
 };
 
 const sameDir = (a: string, b: string) => a.replace(/\\+$/, "").toLowerCase() === b.replace(/\\+$/, "").toLowerCase();
 const extOfName = (n: string) => (n.includes(".") ? n.split(".").pop()!.toLowerCase() : "");
 
-export function Sidebar({ current, known, pinned, recent, drives, onGo, onRecent, onUnpin }: Props) {
+export function Sidebar({ current, known, pinned, recent, drives, onGo, onRecent, onUnpin, onSearch }: Props) {
   const label = (p: string) =>
     !known ? nameOf(p)
     : sameDir(p, known.home) ? "Início"
@@ -36,8 +37,7 @@ export function Sidebar({ current, known, pinned, recent, drives, onGo, onRecent
   return (
     <aside className="side">
       <div className="brand" data-tauri-drag-region><span className="planet" aria-hidden />Jupter</div>
-      {/* shortcut: a busca Ctrl+K é a Fase 2 */}
-      <button className="search-trigger"><Search {...I} />Buscar em tudo<span className="kbd">Ctrl K</span></button>
+      <button className="search-trigger" onClick={onSearch}><Search {...I} />Buscar em tudo<span className="kbd">Ctrl K</span></button>
 
       <div className="sec">Fixados</div>
       {pinned.map((p) => (

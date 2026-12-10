@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { createVirtualizer } from "@ui-sdk/core";
-import { AlertCircle, ArrowUp, FolderX, Lock, Unplug, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, LayoutGrid, List, PanelRight, Search, SearchX, X } from "lucide-react";
+import { AlertCircle, AlertTriangle, ArrowUp, FolderX, Lock, Unplug, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, LayoutGrid, List, PanelRight, Search, SearchX, X } from "lucide-react";
 import { crumbsOf, type Item, type Sort, type SortCol } from "./folder";
 import { extOf, formatCount, formatSize, splitName } from "./format";
 import { KIND_LABEL, KindIcon } from "./icons";
+import { Thumb } from "./preview/Thumb";
 import type { Mods, Selection } from "./selection";
 import type { useFolder } from "./useFolder";
 
@@ -41,9 +42,11 @@ type Props = {
   onSelectAll: () => void;
   query: string;
   onQuery: (q: string) => void;
+  /** erro da última conversão, por caminho: aparece na linha do arquivo */
+  errors: Map<string, string>;
 };
 
-export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, onPick, onSelectAll, query, onQuery }: Props) {
+export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, onPick, onSelectAll, query, onQuery, errors }: Props) {
   const { path, error, loading, fresh } = folder;
   const scroller = useRef<HTMLDivElement>(null);
   const filter = useRef<HTMLInputElement>(null);
@@ -189,17 +192,24 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
               const it = items[i];
               if (!it) return null;
               const on = sel.marked.has(it.path);
+              const err = errors.get(it.path);
               return (
-                <div key={it.path} id={`row-${i}`} className={`row${on ? " sel" : ""}${i === cursor ? " cur" : ""}${fresh.has(it.path) ? " new" : ""}`} role="option"
+                <div key={it.path} id={`row-${i}`} className={`row${on ? " sel" : ""}${i === cursor ? " cur" : ""}${fresh.has(it.path) ? " new" : ""}${err ? " err" : ""}`} role="option"
                   aria-selected={on} aria-setsize={items.length} aria-posinset={i + 1}
                   style={{ transform: `translateY(${start}px)` }}
                   onMouseDown={(e) => { if (e.shiftKey) e.preventDefault(); /* evita selecionar texto */ }}
                   onClick={(e) => onPick(it.path, { shift: e.shiftKey, ctrl: e.ctrlKey })}
                   onAuxClick={(e) => { if (e.button === 1 && it.isDir) nav.openInNewTab(it.path); }}
                   onDoubleClick={() => open(it)}>
-                  <span className="n"><KindIcon kind={it.kind} /><Name name={it.name} />{fresh.has(it.path) && <span className="tag">novo</span>}</span>
-                  <span className="d">{it.modified}</span>
-                  <span className="t">{kindText(it)}</span>
+                  <span className="n">
+                    {it.kind === "image" || it.kind === "video"
+                      ? <Thumb path={it.path} mtime={it.mtime} size={40} className="thumb" fallback={<KindIcon kind={it.kind} />} />
+                      : <KindIcon kind={it.kind} />}
+                    <Name name={it.name} />{fresh.has(it.path) && <span className="tag">novo</span>}</span>
+                  {err
+                    // shortcut: linha fica com 32 px (lista virtualizada de altura fixa); a mensagem inteira vai no title
+                    ? <span className="errmsg" title={err}><AlertTriangle size={14} aria-hidden />Não converteu: {err}</span>
+                    : <><span className="d">{it.modified}</span><span className="t">{kindText(it)}</span></>}
                   <span className="sz">{it.isDir ? "" : formatSize(it.size)}</span>
                 </div>
               );

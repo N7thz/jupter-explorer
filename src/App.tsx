@@ -4,6 +4,8 @@ import { TitleBar } from "./TitleBar";
 import { crumbsOf, type Item, parentOf, type Sort, sortItems } from "./shell/folder";
 import { Main, type Nav } from "./shell/Main";
 import { Preview } from "./shell/Preview";
+import { Search } from "./shell/Search";
+import { useConvert } from "./shell/Convert";
 import { emptySelection, filterByName, keepOnly, type Mods, moveCursor, pick, type Selection, selectAll, single } from "./shell/selection";
 import { type Known, Sidebar } from "./shell/Sidebar";
 import { load, save } from "./shell/store";
@@ -73,6 +75,7 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
   const items = useMemo(() => filterByName(sorted, query), [sorted, query]);
   const paths = useMemo(() => items.map((it) => it.path), [items]);
   const [sel, setSel] = useState<Selection>(emptySelection);
+  const [searching, setSearching] = useState(false);
   const want = useRef<string | null>(null); // item a selecionar quando a pasta carregar (ex.: arquivo recente)
 
   const upd = (f: (s: T.TabsState) => T.TabsState) => setTabs((s) => (s ? f(s) : s));
@@ -110,6 +113,15 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
     openPath(p).catch(() => {});
     setRecent((r) => [p, ...r.filter((x) => !same(x, p))].slice(0, RECENT_MAX));
   };
+  /** vai para a pasta do item e o seleciona (já estando nela, só seleciona) */
+  const reveal = (p: string) => {
+    const dir = parentOf(p);
+    if (!dir) return;
+    if (same(dir, path)) { const it = folder.items.find((x) => same(x.path, p)); if (it) setSel(single(it.path)); return; }
+    want.current = p;
+    upd((s) => T.go(s, dir));
+  };
+  const conv = useConvert(reveal);
   const nav: Nav = {
     canBack: tab.hist.at > 0,
     canForward: tab.hist.at < tab.hist.list.length - 1,
@@ -129,7 +141,8 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
     const onKey = (e: KeyboardEvent) => {
       const { nav, home, tab, folder } = live.current;
       const k = e.key.toLowerCase();
-      if (e.ctrlKey && k === "t") upd((s) => T.open(s, home));
+      if (e.ctrlKey && k === "k") setSearching(true);
+      else if (e.ctrlKey && k === "t") upd((s) => T.open(s, home));
       else if (e.ctrlKey && k === "w") upd((s) => T.close(s, tab.id, home));
       else if (e.ctrlKey && k === "tab") upd((s) => T.cycle(s, e.shiftKey ? -1 : 1));
       else if (e.altKey && k === "arrowleft") nav.back();
@@ -160,19 +173,25 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
     <div className="app">
       <Sidebar current={path} known={known} pinned={pinned} recent={recent} drives={drives}
         onGo={nav.go}
-        onRecent={(p) => { const dir = parentOf(p); if (dir) { want.current = p; nav.go(dir); } }}
-        onUnpin={(p) => setPinned((x) => (x ?? []).filter((y) => !same(y, p)))} />
+        onRecent={reveal}
+        onUnpin={(p) => setPinned((x) => (x ?? []).filter((y) => !same(y, p)))}
+        onSearch={() => setSearching(true)} />
       <TitleBar tabs={tabs}
         onActivate={(id) => upd((s) => ({ ...s, active: id }))}
         onClose={(id) => upd((s) => T.close(s, id, home))}
         onNew={() => upd((s) => T.open(s, home))} />
       <Main folder={folder} nav={nav} unplugged={unplugged} items={items} total={sorted.length} sort={sort} onSort={setSort}
         sel={sel} onPick={onPick} onSelectAll={() => setSel((s) => selectAll(s, paths))}
-        query={query} onQuery={setQuery} />
+        query={query} onQuery={setQuery} errors={conv.errors} />
       <Preview item={marked.length > 1 ? undefined : cursorItem} many={marked.length > 1 ? marked : undefined}
         onOpen={(it: Item) => (it.isDir ? nav.go : openFile)(it.path)}
         pinned={!!cursorItem && isPinned(cursorItem.path)}
-        onTogglePin={(p) => setPinned((x) => (isPinned(p) ? (x ?? []).filter((y) => !same(y, p)) : [...(x ?? []), p]))} />
+        onTogglePin={(p) => setPinned((x) => (isPinned(p) ? (x ?? []).filter((y) => !same(y, p)) : [...(x ?? []), p]))}
+        onConvert={conv.start} converting={conv.busy} />
+      <Search open={searching} onOpenChange={setSearching} recent={recent}
+        onOpen={(h) => (h.isDir ? nav.go : openFile)(h.path)}
+        onReveal={(h) => reveal(h.path)} />
+      {conv.strip}
     </div>
   );
 }

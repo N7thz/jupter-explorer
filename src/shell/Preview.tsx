@@ -1,21 +1,61 @@
-import { Copy, ExternalLink, Pin, PinOff, RefreshCw } from "lucide-react";
+import { useEffect, useState } from "react";
+import { AppWindow, Copy, ExternalLink, Pin, PinOff, RefreshCw } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
+import { convertTargets } from "../api/convert";
+import { type FileInfo, fileInfo, openWith } from "../api/preview";
 import type { Kind } from "./data";
-import { crumbsOf, type Item } from "./folder";
+import { crumbsOf, formatDate, type Item } from "./folder";
 import { formatCount, formatSize } from "./format";
 import { KindIcon } from "./icons";
 import { kindText } from "./Main";
+import { Media, type MediaMeta } from "./preview/Media";
+import { formatDuration } from "./preview/parse";
 
 const I = { size: 16, strokeWidth: 1.5, "aria-hidden": true } as const;
-const CONV: Partial<Record<Kind, string[]>> = {
-  image: ["JPG", "PNG", "WebP", "AVIF", "PDF"], video: ["MP4", "WebM", "GIF", "MP3"], audio: ["MP3", "WAV", "FLAC", "OGG"],
-  pdf: ["DOCX", "PNG", "TXT"], doc: ["PDF", "TXT"], sheet: ["CSV", "PDF", "JSON"], text: ["PDF", "MD"], code: ["PDF", "HTML"],
-  archive: ["7Z", "TAR.GZ"], model: ["OBJ", "STL", "PNG"],
+/** Prévias que são lista ou texto ganham a caixa mais alta. */
+const TALL: Kind[] = ["pdf", "text", "code", "archive", "sheet", "doc", "model", "other"];
+
+type Props = {
+  item?: Item; many?: Item[]; onOpen: (it: Item) => void; pinned: boolean; onTogglePin: (path: string) => void;
+  /** converte os arquivos para o formato (minúsculo) */
+  onConvert: (paths: string[], to: string) => void;
+  /** já há uma conversão rodando */
+  converting: boolean;
 };
 
-type Props = { item?: Item; many?: Item[]; onOpen: (it: Item) => void; pinned: boolean; onTogglePin: (path: string) => void };
+const LABEL: Record<string, string> = { webp: "WebP", webm: "WebM" };
 
-export function Preview({ item, many, onOpen, pinned, onTogglePin }: Props) {
+/** Formatos comuns a todos os arquivos (vazio se algum não converte). */
+function useTargets(files: Item[]) {
+  const [targets, setTargets] = useState<string[]>([]);
+  const exts = [...new Set(files.map((f) => f.ext))].sort().join(" ");
+  useEffect(() => {
+    let live = true;
+    if (!files.length) { setTargets([]); return; }
+    Promise.all(exts.split(" ").map((e) => convertTargets(e)))
+      .then((all) => live && setTargets(all.reduce((a, b) => a.filter((x) => b.includes(x)))))
+      .catch(() => live && setTargets([]));
+    return () => { live = false; };
+  }, [exts, files.length]);
+  return targets;
+}
+
+function Conv({ files, onConvert, converting }: { files: Item[]; onConvert: Props["onConvert"]; converting: boolean }) {
+  const targets = useTargets(files);
+  if (!targets.length) return null;
+  return (
+    <div className="conv">
+      <span className="lbl"><RefreshCw size={14} strokeWidth={1.5} aria-hidden />Converter {files.length > 1 ? `${formatCount(files.length)} arquivos ` : ""}para</span>
+      <div className="chips">{targets.map((f) => (
+        <button key={f} className="chip" disabled={converting} title={converting ? "Espere a conversão atual terminar" : undefined}
+          onClick={() => onConvert(files.map((x) => x.path), f)}>{LABEL[f] ?? f.toUpperCase()}</button>
+      ))}</div>
+    </div>
+  );
+}
+
+export function Preview({ item, many, ...rest }: Props) {
+  const { onConvert, converting } = rest;
   if (many) {
     const files = many.filter((it) => !it.isDir);
     const size = files.reduce((s, it) => s + it.size, 0);
@@ -34,6 +74,7 @@ export function Preview({ item, many, onOpen, pinned, onTogglePin }: Props) {
           <div className="pv-acts">
             <Button className="btn" onClick={() => navigator.clipboard.writeText(many.map((it) => it.path).join("\r\n"))}><Copy {...I} />Copiar caminhos</Button>
           </div>
+          <Conv files={files} onConvert={onConvert} converting={converting} />
         </div>
       </aside>
     );
@@ -41,18 +82,28 @@ export function Preview({ item, many, onOpen, pinned, onTogglePin }: Props) {
   if (!item) {
     return <aside className="preview" aria-label="Prévia"><div className="pv-hint">A prévia aparece quando você selecionar um arquivo.</div></aside>;
   }
-  // shortcut: chips de conversão ainda sem ação; converter é a Fase 4
-  const conv = CONV[item.kind];
+  // mudou o arquivo (ou o conteúdo dele): remonta e carrega de novo
+  return <Single key={`${item.path}|${item.mtime}|${item.size}`} item={item} {...rest} />;
+}
+
+function Single({ item, onOpen, pinned, onTogglePin, onConvert, converting }: Omit<Props, "item" | "many"> & { item: Item }) {
+  const [info, setInfo] = useState<FileInfo | null>(null);
+  const [media, setMedia] = useState<MediaMeta>({});
+  const [failure, setFailure] = useState("");
+  useEffect(() => { fileInfo(item.path).then(setInfo).catch((e) => setFailure(String(e))); }, [item.path]);
+
   const where = crumbsOf(item.path).slice(-2, -1)[0]?.[1] ?? item.path;
   return (
     <aside className="preview" aria-label="Prévia">
-      {/* shortcut: só o ícone do tipo; a prévia real de cada tipo é a Fase 3 */}
-      <div className="pv-media"><div className="big"><KindIcon kind={item.kind} size={64} strokeWidth={1} /></div></div>
+      <div className={`pv-media${!item.isDir && TALL.includes(item.kind) ? " tall" : ""}`}>
+        <Media item={item} onMeta={setMedia} />
+      </div>
       <div className="pv-body">
         <div className="pv-name">{item.name}</div>
         <div className="pv-kind">{kindText(item)}{item.isDir ? "" : ` · ${formatSize(item.size)}`}</div>
         <div className="pv-acts">
           <Button className="btn" onClick={() => onOpen(item)}><ExternalLink {...I} />Abrir</Button>
+          {!item.isDir && <Button className="btn" onClick={() => openWith(item.path).catch((e) => setFailure(String(e)))}><AppWindow {...I} />Abrir com…</Button>}
           <Button className="btn" onClick={() => navigator.clipboard.writeText(item.path)}><Copy {...I} />Copiar caminho</Button>
           {item.isDir && (
             <Button className="btn" onClick={() => onTogglePin(item.path)}>
@@ -60,15 +111,15 @@ export function Preview({ item, many, onOpen, pinned, onTogglePin }: Props) {
             </Button>
           )}
         </div>
-        {conv && (
-          <div className="conv">
-            <span className="lbl"><RefreshCw size={14} strokeWidth={1.5} aria-hidden />Converter para</span>
-            <div className="chips">{conv.map((f) => <button key={f} className="chip">{f}</button>)}</div>
-          </div>
-        )}
+        {failure && <div className="pv-error" role="alert">{failure}</div>}
+        {!item.isDir && <Conv files={[item]} onConvert={onConvert} converting={converting} />}
         <dl className="meta">
           {!item.isDir && <><dt>Tamanho</dt><dd>{formatSize(item.size)}</dd></>}
+          {media.dims && <><dt>Dimensões</dt><dd>{media.dims}</dd></>}
+          {Number.isFinite(media.duration) && <><dt>Duração</dt><dd>{formatDuration(media.duration!)}</dd></>}
+          {info && <><dt>Criado</dt><dd>{formatDate(info.created)}</dd></>}
           <dt>Modificado</dt><dd>{item.modified}</dd>
+          {!!info?.attrs.length && <><dt>Atributos</dt><dd>{info.attrs.join(", ")}</dd></>}
           <dt>Caminho</dt><dd className="mono">{where}</dd>
         </dl>
       </div>

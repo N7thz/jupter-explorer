@@ -4,9 +4,9 @@
   "version": "0.1.0",
   "identifier": "dev.jupter.explorer",
   "build": {
-    "beforeDevCommand": "bun run dev",
+    "beforeDevCommand": "bun scripts/sidecar.mjs && bun run dev",
     "devUrl": "http://localhost:1430",
-    "beforeBuildCommand": "bun run build",
+    "beforeBuildCommand": "bun scripts/sidecar.mjs release && bun run build",
     "frontendDist": "../dist"
   },
   "app": {
@@ -21,18 +21,38 @@
       }
     ],
     "security": {
-      "csp": null
+      "csp": null,
+      "assetProtocol": {
+        "enable": true,
+        "scope": [
+          "**"
+        ]
+      }
     }
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": [
+      "nsis"
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "externalBin": [
+      "binaries/jupter-indexer"
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "perMachine",
+        "installerHooks": "./windows/hooks.nsh",
+        "languages": [
+          "PortugueseBR"
+        ]
+      }
+    }
   }
 }

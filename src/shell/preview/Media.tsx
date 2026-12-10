@@ -1,0 +1,195 @@
+import { type ReactNode, useEffect, useState } from "react";
+import { assetUrl, HEAD_MAX, listArchive, readHead, readSheet } from "../../api/preview";
+import type { Item } from "../folder";
+import { formatCount, formatSize } from "../format";
+import { KindIcon } from "../icons";
+import { decodeText, hexDump, parseCsv } from "./parse";
+import { Thumb } from "./Thumb";
+
+export type MediaMeta = { dims?: string; duration?: number };
+type Props = { item: Item; onMeta: (m: MediaMeta) => void };
+
+const IMAGE_MAX = 100 * 1024 * 1024;
+
+/** O componente é remontado a cada arquivo (key no Preview), então carrega uma vez só. */
+function useLoad<T>(load: () => Promise<T>): { data?: T; error?: string } {
+  const [state, set] = useState<{ data?: T; error?: string }>({});
+  useEffect(() => {
+    let alive = true;
+    load().then(
+      (data) => alive && set({ data }),
+      (e) => alive && set({ error: e instanceof Error ? e.message : String(e) }),
+    );
+    return () => { alive = false; };
+  }, []);
+  return state;
+}
+
+function Msg({ item, children }: { item: Item; children: ReactNode }) {
+  return <div className="big pv-msg" role="status"><KindIcon kind={item.kind} size={48} strokeWidth={1} /><span>{children}</span></div>;
+}
+
+function Wait<T>({ item, load, children }: { item: Item; load: () => Promise<T>; children: (data: T) => ReactNode }) {
+  const { data, error } = useLoad(load);
+  if (error) return <Msg item={item}>{error}</Msg>;
+  if (data === undefined) return <Msg item={item}>Carregando…</Msg>;
+  return <>{children(data)}</>;
+}
+
+/** <img>/<video> não dizem o motivo da falha: tenta ler 1 byte para separar "sem permissão" de formato. */
+function Failed({ item, what }: { item: Item; what: string }) {
+  return (
+    <Wait item={item} load={() => readHead(item.path, 1).then(() => what)}>
+      {(msg) => <Msg item={item}>{msg}</Msg>}
+    </Wait>
+  );
+}
+
+function Picture({ item, onMeta }: Props) {
+  const [failed, setFailed] = useState(false);
+  if (item.size > IMAGE_MAX) return <Msg item={item}>Imagem grande demais para a prévia ({formatSize(item.size)}).</Msg>;
+  // HEIC, RAW, PSD e TIFF o WebView não abre, mas o Windows costuma ter a miniatura
+  if (failed) {
+    return <Thumb path={item.path} mtime={item.mtime} size={512} className="pv-fit"
+      fallback={<Failed item={item} what="Não deu para mostrar: formato sem suporte ou arquivo quebrado." />} />;
+  }
+  return <img className="pv-fit" src={assetUrl(item.path)} alt={item.name} onError={() => setFailed(true)}
+    onLoad={(e) => onMeta({ dims: `${e.currentTarget.naturalWidth} × ${e.currentTarget.naturalHeight}` })} />;
+}
+
+function Player({ item, onMeta }: Props) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return <Failed item={item} what="O app não toca este formato. Use “Abrir com…”." />;
+  const props = {
+    src: assetUrl(item.path), controls: true, preload: "metadata", "aria-label": item.name, onError: () => setFailed(true),
+  } as const;
+  if (item.kind === "audio") {
+    return (
+      <div className="big pv-audio">
+        <KindIcon kind="audio" size={48} strokeWidth={1} />
+        <audio {...props} onLoadedMetadata={(e) => onMeta({ duration: e.currentTarget.duration })} />
+      </div>
+    );
+  }
+  return <video {...props} className="pv-fit" onLoadedMetadata={(e) => {
+    const v = e.currentTarget;
+    // codec de vídeo sem suporte: carrega só o som, sem erro
+    if (!v.videoWidth) return setFailed(true);
+    onMeta({ dims: `${v.videoWidth} × ${v.videoHeight}`, duration: v.duration });
+  }} />;
+}
+
+function Pdf({ item }: { item: Item }) {
+  // o <iframe> não avisa erro: confere a assinatura antes
+  const load = async () => {
+    const head = new TextDecoder("latin1").decode(await readHead(item.path, 1024));
+    if (!head.includes("%PDF")) throw "Este PDF está quebrado ou não é um PDF.";
+    return assetUrl(item.path);
+  };
+  return <Wait item={item} load={load}>{(src) => <iframe className="pv-pdf" src={`${src}#navpanes=0&view=FitH`} title={item.name} />}</Wait>;
+}
+
+/** Extensões que o highlight.js não reconhece pelo nome. */
+const LANG: Record<string, string> = { toml: "ini", conf: "ini", cfg: "ini", env: "ini", vue: "xml", svelte: "xml", gpx: "xml", h: "c", hpp: "cpp" };
+
+function Text({ item }: { item: Item }) {
+  const load = async () => {
+    const [bytes, { default: hljs }] = await Promise.all([readHead(item.path, HEAD_MAX), import("highlight.js/lib/common")]);
+    const text = decodeText(bytes);
+    if (text === null) return { hex: hexDump(bytes.subarray(0, 4096)) };
+    const lang = LANG[item.ext] ?? item.ext;
+    return { text, html: hljs.getLanguage(lang) ? hljs.highlight(text, { language: lang, ignoreIllegals: true }).value : null };
+  };
+  return (
+    <Wait item={item} load={load}>
+      {(d) => "hex" in d ? <pre className="pv-code" tabIndex={0}>{d.hex}</pre> : (
+        <div className="pv-scroll" tabIndex={0}>
+          {/* o highlight.js escapa o conteúdo do arquivo, então o HTML dele é seguro */}
+          {d.html != null ? <pre className="pv-code" dangerouslySetInnerHTML={{ __html: d.html }} /> : <pre className="pv-code">{d.text}</pre>}
+          {item.size > HEAD_MAX && <div className="pv-note">Mostrando os primeiros 256 KB.</div>}
+        </div>
+      )}
+    </Wait>
+  );
+}
+
+function Hex({ item }: { item: Item }) {
+  return <Wait item={item} load={() => readHead(item.path, 4096)}>{(b) => <pre className="pv-code" tabIndex={0}>{hexDump(b)}</pre>}</Wait>;
+}
+
+function Table({ item, rows, note }: { item: Item; rows: string[][]; note?: string }) {
+  if (!rows.length) return <Msg item={item}>Planilha vazia.</Msg>;
+  return (
+    <div className="pv-scroll" tabIndex={0}>
+      <table className="pv-sheet"><tbody>{rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>)}</tbody></table>
+      {note && <div className="pv-note">{note}</div>}
+    </div>
+  );
+}
+
+function Spreadsheet({ item }: { item: Item }) {
+  if (item.ext === "csv" || item.ext === "tsv") {
+    const load = async () => {
+      const bytes = await readHead(item.path, HEAD_MAX);
+      let text = decodeText(bytes);
+      if (text === null) throw "Este arquivo não parece ser texto.";
+      // trecho cortado: descarta a última linha incompleta
+      if (item.size > bytes.length) text = text.slice(0, text.lastIndexOf("\n") + 1) || text;
+      return parseCsv(text);
+    };
+    return (
+      <Wait item={item} load={load}>
+        {(rows) => <Table item={item} rows={rows} note={rows.length === 100 || item.size > HEAD_MAX ? "Mostrando o começo do arquivo." : undefined} />}
+      </Wait>
+    );
+  }
+  return (
+    <Wait item={item} load={() => readSheet(item.path)}>
+      {(s) => {
+        const note = [
+          s.total > s.rows.length && `${s.rows.length} de ${formatCount(s.total)} linhas`,
+          s.sheets.length > 1 && `1ª de ${s.sheets.length} planilhas (${s.sheets[0]})`,
+        ].filter(Boolean).join(" · ");
+        return <Table item={item} rows={s.rows} note={note} />;
+      }}
+    </Wait>
+  );
+}
+
+function Compressed({ item }: { item: Item }) {
+  return (
+    <Wait item={item} load={() => listArchive(item.path)}>
+      {(a) => !a.total ? <Msg item={item}>Compactado vazio.</Msg> : (
+        <div className="pv-scroll" tabIndex={0}>
+          <ul className="pv-list">
+            {a.entries.map((e, i) => (
+              <li key={i} title={e.name}>
+                <KindIcon kind={e.isDir ? "folder" : "other"} size={14} />
+                <span>{e.name}</span>
+                <small>{e.isDir ? "" : formatSize(e.size)}</small>
+              </li>
+            ))}
+          </ul>
+          <div className="pv-note">
+            {a.more ? `Mais de ${formatCount(a.total)} itens` : `${formatCount(a.total)} ${a.total === 1 ? "item" : "itens"}`}
+            {a.total > a.entries.length && ` · mostrando ${formatCount(a.entries.length)}`}
+          </div>
+        </div>
+      )}
+    </Wait>
+  );
+}
+
+export function Media({ item, onMeta }: Props) {
+  if (item.isDir) return <div className="big"><KindIcon kind={item.kind} size={64} strokeWidth={1} /></div>;
+  if (!item.size) return <Msg item={item}>Arquivo vazio.</Msg>;
+  switch (item.kind) {
+    case "image": return <Picture item={item} onMeta={onMeta} />;
+    case "video": case "audio": return <Player item={item} onMeta={onMeta} />;
+    case "pdf": return <Pdf item={item} />;
+    case "text": case "code": return <Text item={item} />;
+    case "sheet": return <Spreadsheet item={item} />;
+    case "archive": return <Compressed item={item} />;
+    default: return <Hex item={item} />;
+  }
+}

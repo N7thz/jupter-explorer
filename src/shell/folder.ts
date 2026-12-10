@@ -17,6 +17,8 @@ add("archive", "zip rar 7z tar gz tgz bz2 xz zst iso cab");
 add("model", "glb gltf obj stl fbx 3mf ply blend");
 
 export const kindOf = (isDir: boolean, ext: string): Kind => (isDir ? "folder" : EXT[ext] ?? "other");
+/** Extensões conhecidas dos tipos pedidos (filtros da busca). */
+export const extsOf = (...kinds: Kind[]) => Object.keys(EXT).filter((e) => kinds.includes(EXT[e]));
 
 const p2 = (n: number) => String(n).padStart(2, "0");
 export function formatDate(ms: number | null): string {

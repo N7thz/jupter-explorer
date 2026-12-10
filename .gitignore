@@ -8,6 +8,8 @@ pnpm-debug.log*
 lerna-debug.log*
 
 node_modules
+# Cargo (workspace na raiz)
+/target/
 dist
 dist-ssr
 *.local
@@ -25,3 +27,6 @@ dist-ssr
 
 # Claude Code (arquivos locais)
 .claude/
+
+# sidecar gerado por scripts/sidecar.mjs
+/src-tauri/binaries/
