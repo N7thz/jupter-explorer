@@ -3,11 +3,14 @@
 use calamine::{Data, Reader};
 use serde::Serialize;
 use std::{
+    collections::hash_map::DefaultHasher,
     fs::{self, File},
+    hash::{Hash, Hasher},
     io::{self, BufReader, ErrorKind, Read},
     os::windows::{fs::MetadataExt, process::CommandExt},
-    path::Path,
-    time::{SystemTime, UNIX_EPOCH},
+    path::{Path, PathBuf},
+    sync::Mutex,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tauri::ipc::Response;
 
@@ -271,6 +274,52 @@ pub async fn thumbnail(path: String, size: u32) -> Result<Response, String> {
     .await
 }
 
+/// PDFs temporários ficam no máximo uma semana: são cópias de documentos da pessoa.
+const PDF_KEEP: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+
+/// Nome do PDF em cache: muda quando o documento muda.
+fn pdf_name(path: &str, meta: &fs::Metadata) -> String {
+    let mut h = DefaultHasher::new();
+    (path.to_lowercase(), meta.last_write_time(), meta.len()).hash(&mut h);
+    format!("{:016x}.pdf", h.finish())
+}
+
+fn cached_pdf(path: &str, dir: &Path, make: impl FnOnce(&Path, &Path) -> Result<(), String>) -> Result<PathBuf, String> {
+    // um Office de cada vez, e o segundo pedido do mesmo arquivo já acha o cache
+    static LOCK: Mutex<()> = Mutex::new(());
+    let _one = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let meta = fs::metadata(path).map_err(io_msg)?;
+    let out = dir.join(pdf_name(path, &meta));
+    if out.is_file() {
+        return Ok(out);
+    }
+    fs::create_dir_all(dir).map_err(io_msg)?;
+    for old in fs::read_dir(dir).map_err(io_msg)?.flatten() {
+        if old.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e > PDF_KEEP)) {
+            let _ = fs::remove_file(old.path());
+        }
+    }
+    // grava com outro nome e renomeia: PDF pela metade nunca vira cache
+    let tmp = out.with_extension("tmp.pdf");
+    let _ = fs::remove_file(&tmp);
+    let r = make(Path::new(path), &tmp).and_then(|()| fs::rename(&tmp, &out).map_err(io_msg));
+    if r.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    r.map(|()| out)
+}
+
+/// Documento do Office inteiro como PDF temporário, em %LOCALAPPDATA%\Jupter\preview.
+#[tauri::command]
+pub async fn office_pdf(path: String) -> Result<String, String> {
+    blocking(move || {
+        let local = std::env::var_os("LOCALAPPDATA").ok_or("Não achei a pasta de dados locais.")?;
+        let dir = Path::new(&local).join("Jupter").join("preview");
+        cached_pdf(&path, &dir, crate::convert::office_pdf_from).map(|p| p.to_string_lossy().into_owned())
+    })
+    .await
+}
+
 /// Caixa "Abrir com…" do Windows.
 #[tauri::command]
 pub fn open_with(path: String) -> Result<(), String> {
@@ -295,6 +344,25 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("jupter-preview-{}-{name}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn pdf_em_cache_por_conteudo() {
+        let dir = tmp("pdf");
+        let src = dir.join("a.docx");
+        fs::write(&src, "um").unwrap();
+        let (cache, path) = (dir.join("cache"), src.to_str().unwrap());
+        let ok = |_: &Path, out: &Path| fs::write(out, "%PDF").map_err(|e| e.to_string());
+        let first = cached_pdf(path, &cache, ok).unwrap();
+        // mesmo arquivo: não gera de novo
+        assert_eq!(cached_pdf(path, &cache, |_, _| panic!()).unwrap(), first);
+        // mudou: outro PDF; falha não deixa nada no cache
+        fs::write(&src, "dois").unwrap();
+        let fail = |_: &Path, out: &Path| fs::write(out, "meio").map_err(|e| e.to_string()).and(Err("x".to_string()));
+        assert!(cached_pdf(path, &cache, fail).is_err());
+        assert_eq!(fs::read_dir(&cache).unwrap().count(), 1);
+        assert_ne!(cached_pdf(path, &cache, ok).unwrap(), first);
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     fn zip_with(path: &Path, files: &[(&str, &str)]) {

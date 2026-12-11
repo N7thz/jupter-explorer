@@ -1,16 +1,17 @@
 # Jupter Explorer
 
-Explorador de arquivos pessoal para **Windows 10/11**, feito com Tauri 2 + React. É para ver e converter arquivos, não para editá-los, e a prioridade é a rapidez da busca.
+Explorador de arquivos pessoal para **Windows 10/11**, feito com Tauri 2 + React. É para ver, organizar e converter arquivos, e a prioridade é a rapidez da busca.
 
 ## O que faz
 
 - **Navegar pastas.** A lista em colunas é virtualizada e aguenta milhares de itens. Tem abas (Ctrl+T, Ctrl+W, Ctrl+Tab), fixados, recentes, discos com espaço livre e filtro da pasta. A pasta aberta é observada ao vivo e destaca arquivos novos. Dá para escolher linhas confortáveis ou compactas, ou ver em grade com miniaturas.
+- **Organizar arquivos.** Recortar, copiar e colar (Ctrl+X/C/V, também entre abas), renomear (F2, inclusive vários de uma vez substituindo texto ou numerando) e mover para a Lixeira (Delete). Nada é apagado de vez: apagar vai para a Lixeira do Windows, e Ctrl+Z desfaz a última operação (devolve da Lixeira, desfaz o renomear, devolve o que foi movido, e manda cópias para a Lixeira). Mover ou apagar vários itens pede confirmação.
 - **Clique direito e arrastar.** O menu de contexto abre, abre com…, converte, copia o caminho, fixa, mostra no Explorer e abre as Propriedades do Windows. Arquivos arrastados para outro programa (Explorer, Discord, VS Code) vão como cópia, nunca movidos.
-- **Buscar em todos os discos (Ctrl+K).** Busca por nome e caminho, sem diferenciar maiúsculas nem acentos, com filtros por tipo e o tempo da busca visível.
+- **Buscar em todos os discos (Ctrl+K).** Busca por nome e caminho, sem diferenciar maiúsculas nem acentos, com filtros por tipo e por disco e o tempo da busca visível. Filtros digitados junto do texto: `>100mb`, `<1kb`, `ext:jpg,png`, `modificado:hoje`, `modificado:semana`, `modificado:mês`. Começando com `>`, o painel lista comandos (nova aba, ir para Downloads, mostrar a prévia, desfazer…).
   - Sem o serviço, o app varre os discos em segundo plano e salva o índice em `%LOCALAPPDATA%\Jupter\index`.
   - Com o serviço `jupter-indexer` ativado pelo botão "Ativar busca instantânea" (pede admin uma vez), a MFT do NTFS é lida e o USN journal mantém o índice em dia.
-- **Prévia.** Mostra imagem, texto e código com destaque, PDF, áudio e vídeo, conteúdo de ZIP/7z/tar, planilhas e hex, com miniaturas do Windows na lista e o botão "Abrir com…".
-- **Converter em um clique.** O original nunca é alterado: o resultado é um arquivo novo ao lado, e Desfazer apaga só o que foi gerado.
+- **Prévia.** Mostra imagem, texto e código com destaque, PDF, áudio e vídeo, conteúdo de ZIP/7z/tar, planilhas, Word/Excel/PowerPoint (primeira página pela miniatura do Windows e o documento inteiro como PDF, se o Office estiver instalado) e hex, com miniaturas do Windows na lista e o botão "Abrir com…".
+- **Converter em um clique.** O original nunca é alterado: o resultado é um arquivo novo ao lado, e Desfazer apaga só o que foi gerado. Antes de converter, uma janela oferece as opções do formato: qualidade e tamanho para JPG/WebP/AVIF, tamanho para PNG, trecho e resolução para vídeo. O clique direito na área vazia converte todos os arquivos de um tipo da pasta.
 
   | De | Para | Com |
   |---|---|---|
@@ -28,11 +29,20 @@ Explorador de arquivos pessoal para **Windows 10/11**, feito com Tauri 2 + React
 | Lista | Alt+← / Alt+→ | voltar / avançar |
 | Lista | Shift/Ctrl+clique, Ctrl+A | selecionar |
 | Lista | Shift+F10 / tecla Menu | menu de contexto |
+| Lista | Ctrl+X / Ctrl+C / Ctrl+V | recortar / copiar / colar |
+| Lista | F2 / Delete | renomear / mandar para a Lixeira |
+| Janela | Ctrl+Z | desfazer a última operação |
 | Janela | Ctrl+P | mostrar / esconder a prévia |
 | Abas | Ctrl+T, Ctrl+W, Ctrl+Tab | nova, fechar, próxima |
 | Busca | Ctrl+K | abrir |
 | Busca | Enter / Ctrl+Enter | abrir / mostrar na pasta |
 | Busca | Alt+Enter / Ctrl+Shift+C | mostrar no Explorer / copiar caminho |
+| Busca | `>` no começo | comandos |
+
+## Explorador padrão e atualizações
+
+- **Explorador padrão.** No Ctrl+K, o comando "Usar o Jupter como explorador padrão" faz pastas, discos e Win+E abrirem no Jupter (numa aba nova da janela que já está aberta). Mexe só no registro do seu usuário (`HKCU\Software\Classes`), guarda o que havia antes e devolve tudo ao desligar pelo mesmo comando. Só liga no app instalado em Arquivos de Programas.
+- **Atualizações.** O app instalado procura versão nova nas releases do GitHub alguns segundos depois de abrir e oferece "Instalar e reiniciar". As versões são assinadas: o app só aceita um instalador assinado com a chave do projeto.
 
 ## Rodar e compilar
 
@@ -41,8 +51,10 @@ Requisitos: [Bun](https://bun.sh), [Rust](https://rustup.rs) e os [pré-requisit
 ```sh
 bun install
 bun run tauri dev     # app em desenvolvimento (Vite na porta 1430)
-bun run tauri build   # instalador em target/release/bundle/nsis/
+bun run release       # instalador assinado + latest.json em target/release/bundle/nsis/
 ```
+
+O `release` assina com a chave privada em `%USERPROFILE%\.tauri\jupter-updater.key` (fora do repositório; gere uma com `bunx tauri signer generate -w "%USERPROFILE%\.tauri\jupter-updater.key" -p ""`) e no fim mostra o comando `gh release create` para publicar. Ele não publica nada sozinho. O `bun run tauri build` direto falha sem a chave, porque o build gera os artefatos de atualização.
 
 Antes do dev e do build, `scripts/sidecar.mjs` compila o `jupter-indexer` e baixa o FFmpeg uma vez (cerca de 115 MB, com o SHA-256 conferido) para `src-tauri/binaries/`.
 
@@ -57,13 +69,14 @@ cargo test --release -p jupter-index -- --include-ignored   # tempo de busca com
 ## Estrutura
 
 - `src/`: interface em React (`shell/` tem as telas, `api/` as chamadas ao Rust).
-- `src-tauri/`: o app Tauri (`fs`, `drives`, `watch`, `search`, `preview`, `convert`, `dragout`).
+- `src-tauri/`: o app Tauri (`fs`, `drives`, `watch`, `search`, `preview`, `convert`, `fileops`, `dragout`, `shellopt`).
 - `crates/jupter-index/`: o índice de busca e o serviço `jupter-indexer` (`src/bin/indexer.rs`).
 
 ## Segurança
 
 - **Serviço.** Roda como SYSTEM (é o que permite ler a MFT) e responde só pelo pipe `\\.\pipe\jupter-index`. O pipe nega acesso pela rede e só aceita o usuário que instalou. O app só ativa o serviço se estiver instalado em Arquivos de Programas. Ele devolve nomes e caminhos de arquivos de todos os usuários do PC, nunca o conteúdo.
 - **Interface.** A interface tem CSP própria, e o asset protocol libera só o arquivo que a prévia está mostrando.
+- **Arquivos.** Apagar sempre passa pela Lixeira. Copiar ou mover nunca sobrescreve: nome repetido vira "nome (2)". Mover entre discos só apaga a origem depois que a cópia termina.
 
 ## Licenças de terceiros
 

@@ -1,12 +1,18 @@
+/*
+ * Painel Ctrl+K. Busca arquivos (filtros no texto: ver searchQuery.ts) e, com o texto começando
+ * em ">", lista os comandos da prop `commands`: { id, label, hint?, keywords?, run }[],
+ * filtrados por label + keywords; `run` roda com o painel já fechado.
+ */
 import { Command, CommandInput, CommandItem, CommandList } from "@ui-sdk/react/command";
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
-import { CornerDownLeft, Search as SearchIcon, Zap } from "lucide-react";
+import { ChevronRight, CornerDownLeft, Search as SearchIcon, X, Zap } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { type Hit, type IndexStatus, indexStatus, installService, revealInExplorer, search, type SearchResult } from "../api/search";
 import { listen } from "@tauri-apps/api/event";
 import { extOf, formatCount, formatSize } from "./format";
 import { extsOf, kindOf, parentOf } from "./folder";
 import { KindIcon } from "./icons";
+import { commandText, parseQuery, removeToken } from "./searchQuery";
 
 const FILTERS: { label: string; exts: string[] }[] = [
   { label: "Tudo", exts: [] },
@@ -32,6 +38,8 @@ function Marked({ name, terms }: { name: string; terms: string[] }) {
 
 const asHit = (path: string): Hit => ({ path, name: path.split("\\").pop() ?? path, isDir: false, size: null, modified: null });
 
+export type SearchCommand = { id: string; label: string; hint?: string; keywords?: string; run: () => void };
+
 type Props = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -40,11 +48,13 @@ type Props = {
   onOpen: (hit: Hit) => void;
   /** Ctrl+Enter: mostra o item na pasta dele, dentro do app */
   onReveal: (hit: Hit) => void;
+  commands?: SearchCommand[];
 };
 
-export function Search({ open, onOpenChange, recent, onOpen, onReveal }: Props) {
+export function Search({ open, onOpenChange, recent, onOpen, onReveal, commands = [] }: Props) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState(0);
+  const [disk, setDisk] = useState("");
   const [res, setRes] = useState<SearchResult | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [status, setStatus] = useState<IndexStatus | null>(null);
@@ -81,22 +91,35 @@ export function Search({ open, onOpenChange, recent, onOpen, onReveal }: Props) 
 
   // busca com pausa curta enquanto digita; resposta atrasada de uma busca anterior é descartada
   const q = query.trim();
+  const cmd = commandText(q);
+  const { text, chips, exts, minSize, maxSize, modifiedAfter } = parseQuery(cmd == null ? q : "");
+  // ext: digitado vale no lugar do chip de tipo
+  const type = exts.length ? -1 : filter;
+  const types = exts.length ? exts : FILTERS[filter].exts;
+  const opts = JSON.stringify({ query: text, limit: 200, exts: types, drives: disk ? [disk] : [], minSize, maxSize, modifiedAfter });
   useEffect(() => {
-    if (!open || !q) { setRes(null); setErr(null); return; }
+    // resposta de uma busca anterior ainda em curso não vale mais
     const id = ++seq.current;
+    if (!open || !text) { setRes(null); setErr(null); return; }
     const t = setTimeout(() => {
-      search({ query: q, limit: 200, exts: FILTERS[filter].exts })
+      search(JSON.parse(opts))
         .then((r) => { if (id === seq.current) { setRes(r); setErr(null); } })
         .catch((e) => { if (id === seq.current) setErr(String(e)); });
     }, 90);
     return () => clearTimeout(t);
-  }, [q, filter, open, status?.drives.reduce((n, d) => n + d.entries, 0)]);
+  }, [opts, open, status?.drives.reduce((n, d) => n + d.entries, 0)]);
 
-  const hits: Hit[] = q ? res?.hits ?? [] : recent.map(asHit);
+  const hits: Hit[] = cmd != null ? [] : q ? res?.hits ?? [] : recent.map(asHit);
   const byPath = new Map(hits.map((h) => [h.path, h]));
-  const terms = norm(q).split(/\s+/).filter((t) => t && !t.includes("\\"));
+  const found = cmd == null ? [] : commands.filter((c) => cmd.split(/\s+/).every((t) => norm(`${c.label} ${c.keywords ?? ""}`).includes(t)));
+  const terms = norm(text).split(/\s+/).filter((t) => t && !t.includes("\\"));
   const close = () => onOpenChange(false);
   const run = (path: string, reveal: boolean) => {
+    if (cmd != null) {
+      const c = found.find((c) => c.id === path);
+      if (c) { close(); setQuery(""); c.run(); }
+      return;
+    }
     const h = byPath.get(path);
     if (!h) return;
     close();
@@ -104,7 +127,7 @@ export function Search({ open, onOpenChange, recent, onOpen, onReveal }: Props) 
   };
   // atalhos sobre o item destacado: Ctrl+Shift+C copia o caminho, Alt+Enter mostra no Explorer do Windows
   const onKey = (e: React.KeyboardEvent) => {
-    if (!active) return;
+    if (!active || cmd != null) return;
     if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "c") {
       e.preventDefault();
       navigator.clipboard.writeText(active);
@@ -127,24 +150,68 @@ export function Search({ open, onOpenChange, recent, onOpen, onReveal }: Props) 
           <div className="q">
             <SearchIcon className="i" size={18} strokeWidth={1.75} aria-hidden />
             <CommandInput id="search-q" placeholder="Buscar arquivos e pastas em todos os discos" spellCheck={false} aria-label="Buscar" />
-            {q && res && <span className="time">{formatCount(res.total)} {res.total === 1 ? "resultado" : "resultados"} · {res.ms < 10 ? res.ms.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) : formatCount(Math.round(res.ms))} ms</span>}
+            {text && res && <span className="time">{formatCount(res.total)} {res.total === 1 ? "resultado" : "resultados"} · {res.ms < 10 ? res.ms.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) : formatCount(Math.round(res.ms))} ms</span>}
           </div>
-          <div className="fbar" role="group" aria-label="Tipo">
-            {FILTERS.map((f, i) => (
-              <button key={f.label} className={`fchip${i === filter ? " on" : ""}`} aria-pressed={i === filter} onClick={() => setFilter(i)}>{f.label}</button>
-            ))}
-            {/* shortcut: busca em todos os discos; escolher discos quando alguém pedir */}
-          </div>
+          {cmd == null && (
+            <div className="fbar">
+              <div role="group" aria-label="Tipo">
+                {FILTERS.map((f, i) => (
+                  <button key={f.label} className={`fchip${i === type ? " on" : ""}`} aria-pressed={i === type}
+                    onClick={() => { setFilter(i); if (exts.length) setQuery(q.split(/\s+/).filter((t) => !/^ext:/i.test(t)).join(" ")); }}>{f.label}</button>
+                ))}
+              </div>
+              {(status?.drives.length ?? 0) > 1 && (
+                <div role="group" aria-label="Disco">
+                  {["", ...status!.drives.map((d) => d.root)].map((d) => (
+                    <button key={d} className={`fchip${d === disk ? " on" : ""}`} aria-pressed={d === disk} onClick={() => setDisk(d)}>{d ? d.slice(0, 2) : "Todos"}</button>
+                  ))}
+                </div>
+              )}
+              {chips.length > 0 && (
+                <div role="group" aria-label="Filtros digitados">
+                  {chips.map((c) => (
+                    <button key={c.index} className={`fchip ${c.bad ? "bad" : "on"}`} aria-label={`Remover filtro ${c.label}`}
+                      title={c.bad ? "Filtro não reconhecido. Use >100mb, <1kb, ext:pdf,jpg ou modificado:hoje, semana, mês" : "Remover filtro"}
+                      onClick={() => { setQuery(removeToken(q, c.index)); document.getElementById("search-q")?.focus(); }}>
+                      {c.label}<X size={11} aria-hidden />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
           <div className="res">
-            {err ? (
+            {cmd != null && !found.length ? (
+              <div className="empty"><p>{commands.length ? "Nenhum comando com esse nome." : "Nenhum comando disponível."}</p></div>
+            ) : cmd != null ? (
+              <>
+                <div className="grp">Comandos</div>
+                <CommandList className="hits">
+                  <span ref={hl} className="hl" aria-hidden />
+                  {found.map((c) => (
+                    <CommandItem key={c.id} value={c.id} className="hit cmd">
+                      <ChevronRight size={16} aria-hidden />
+                      <span className="nm">{c.label}</span>
+                      <span className="w">{c.hint}</span>
+                      <span className="ret kbd" aria-hidden><CornerDownLeft size={12} /></span>
+                    </CommandItem>
+                  ))}
+                </CommandList>
+              </>
+            ) : err ? (
               <div className="empty danger"><h3>A busca falhou</h3><p>{err}</p></div>
+            ) : q && !text ? (
+              <div className="empty"><p>Os filtros precisam de ao menos parte do nome. Digite junto, como <span className="mono">foto &gt;1mb</span>.</p></div>
             ) : q && res && !hits.length ? (
               <div className="empty"><h3>Nada encontrado para “{q}”</h3>
-                <p>Procurei em nomes e caminhos de {formatCount(entries)} itens{FILTERS[filter].exts.length ? ` (só ${FILTERS[filter].label.toLowerCase()})` : ""}.</p>
-                {filter > 0 && <div className="acts"><button className="btn ghost" onClick={() => setFilter(0)}>Buscar em tudo</button></div>}
+                <p>{res.partial
+                  ? "Os filtros só olharam os primeiros 5.000 nomes que casam. Escreva mais do nome."
+                  : <>Procurei em nomes e caminhos de {formatCount(entries)} itens{type > 0 ? ` (só ${FILTERS[type].label.toLowerCase()})` : ""}{disk ? ` no disco ${disk.slice(0, 2)}` : ""}.</>}</p>
+                {(type > 0 || disk) && <div className="acts"><button className="btn ghost" onClick={() => { setFilter(0); setDisk(""); }}>Buscar em tudo</button></div>}
               </div>
             ) : !q && !hits.length ? (
-              <div className="empty"><p>Digite parte do nome. Vários termos: todos precisam aparecer. Use <span className="mono">\</span> para casar com a pasta.</p></div>
+              <div className="empty"><p>Digite parte do nome. Vários termos: todos precisam aparecer. Use <span className="mono">\</span> para casar com a pasta.</p>
+                <p>Filtros: <span className="mono">&gt;100mb &lt;1kb ext:jpg,png modificado:semana</span></p></div>
             ) : (
               <>
                 <div className="grp">{q ? "Arquivos e pastas" : "Recentes"}</div>
@@ -163,15 +230,18 @@ export function Search({ open, onOpenChange, recent, onOpen, onReveal }: Props) 
                     );
                   })}
                 </CommandList>
-                {q && res && res.total > hits.length && <div className="more">Mostrando {formatCount(hits.length)} de {formatCount(res.total)}. Refine a busca para ver o resto.</div>}
+                {q && res?.partial
+                  ? <div className="more">Filtros aplicados só aos primeiros 5.000 nomes que casam. Escreva mais do nome.</div>
+                  : q && res && res.total > hits.length && <div className="more">Mostrando {formatCount(hits.length)} de {formatCount(res.total)}. Refine a busca para ver o resto.</div>}
               </>
             )}
           </div>
         </Command>
         <div className="foot">
           <span><span className="kbd">↑↓</span>navegar</span>
-          <span><span className="kbd">Enter</span>abrir</span>
-          <span><span className="kbd">Ctrl Enter</span>mostrar na pasta</span>
+          <span><span className="kbd">Enter</span>{cmd != null ? "executar" : "abrir"}</span>
+          {cmd == null && <span><span className="kbd">Ctrl Enter</span>na pasta</span>}
+          <span><span className="kbd">&gt;</span>comandos</span>
           <span className="r">
             {status?.service === "not-installed" || status?.service === "stopped" ? (
               <button className="svc" disabled={installing} onClick={() => {

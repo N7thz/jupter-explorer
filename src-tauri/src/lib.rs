@@ -1,18 +1,32 @@
 mod convert;
 mod dragout;
 mod drives;
+mod fileops;
 mod fs;
 mod preview;
 mod search;
+mod shellopt;
 mod watch;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // um Jupter só: abrir outra pasta (Win+E, outro programa) vira uma aba na janela que já existe
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            use tauri::{Emitter, Manager};
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.set_focus();
+            }
+            let _ = app.emit("open-folder", shellopt::folder_arg(&args));
+        }))
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .manage(watch::WatchState::default())
         .manage(search::SearchState::default())
         .manage(convert::ConvertState::default())
+        .manage(fileops::OpsState::default())
         .setup(|app| {
             search::start(app.handle());
             Ok(())
@@ -24,6 +38,14 @@ pub fn run() {
             drives::open_path,
             drives::show_properties,
             dragout::drag_out,
+            fileops::rename_item,
+            fileops::trash_items,
+            fileops::restore_items,
+            fileops::transfer,
+            fileops::cancel_transfer,
+            shellopt::default_explorer_state,
+            shellopt::set_default_explorer,
+            shellopt::startup_folder,
             watch::watch_dir,
             watch::unwatch_dir,
             convert::convert_targets,
@@ -39,6 +61,7 @@ pub fn run() {
             preview::list_archive,
             preview::read_sheet,
             preview::thumbnail,
+            preview::office_pdf,
             preview::open_with,
             preview::allow_asset
         ])

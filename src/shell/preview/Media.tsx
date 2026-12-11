@@ -1,5 +1,6 @@
+import { AppWindow, FileText } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
-import { assetUrl, HEAD_MAX, listArchive, readHead, readSheet } from "../../api/preview";
+import { assetUrl, HEAD_MAX, listArchive, officePdf, openWith, readHead, readSheet } from "../../api/preview";
 import type { Item } from "../folder";
 import { formatCount, formatSize } from "../format";
 import { KindIcon } from "../icons";
@@ -29,10 +30,12 @@ function Msg({ item, children }: { item: Item; children: ReactNode }) {
   return <div className="big pv-msg" role="status"><KindIcon kind={item.kind} size={48} strokeWidth={1} /><span>{children}</span></div>;
 }
 
-function Wait<T>({ item, load, children }: { item: Item; load: () => Promise<T>; children: (data: T) => ReactNode }) {
+type WaitProps<T> = { item: Item; load: () => Promise<T>; children: (data: T) => ReactNode; loading?: string; fail?: (error: string) => ReactNode };
+
+function Wait<T>({ item, load, children, loading = "Carregando…", fail }: WaitProps<T>) {
   const { data, error } = useLoad(load);
-  if (error) return <Msg item={item}>{error}</Msg>;
-  if (data === undefined) return <Msg item={item}>Carregando…</Msg>;
+  if (error) return fail ? fail(error) : <Msg item={item}>{error}</Msg>;
+  if (data === undefined) return <Msg item={item}>{loading}</Msg>;
   return <>{children(data)}</>;
 }
 
@@ -96,6 +99,38 @@ function Pdf({ item }: { item: Item }) {
     return await assetUrl(item.path);
   };
   return <Wait item={item} load={load}>{(src) => <iframe className="pv-pdf" src={`${src}#navpanes=0&view=FitH`} title={item.name} />}</Wait>;
+}
+
+const OFFICE_DOC = new Set("doc docx docm rtf odt ppt pptx pptm pps ppsx odp".split(" "));
+const OFFICE_SHEET = new Set("xls xlsx xlsm ods".split(" "));
+
+function OpenWith({ path }: { path: string }) {
+  const [failure, setFailure] = useState("");
+  return (
+    <>
+      <button className="btn" onClick={() => openWith(path).catch((e) => setFailure(String(e)))}><AppWindow size={16} strokeWidth={1.5} aria-hidden />Abrir com…</button>
+      {failure && <span role="alert">{failure}</span>}
+    </>
+  );
+}
+
+/** Documento do Office: `children` é a prévia rápida; o botão troca pelo documento inteiro em PDF. */
+function Office({ item, children }: { item: Item; children: ReactNode }) {
+  const [full, setFull] = useState(false);
+  if (full) {
+    return (
+      <Wait item={item} load={() => officePdf(item.path).then(assetUrl)} loading="Gerando o PDF…"
+        fail={(error) => <Msg item={item}>{error}<OpenWith path={item.path} /></Msg>}>
+        {(src) => <iframe className="pv-pdf" src={`${src}#navpanes=0&view=FitH`} title={item.name} />}
+      </Wait>
+    );
+  }
+  return (
+    <>
+      {children}
+      <button className="btn pv-full" onClick={() => setFull(true)}><FileText size={16} strokeWidth={1.5} aria-hidden />Ver documento inteiro</button>
+    </>
+  );
 }
 
 /** Extensões que o highlight.js não reconhece pelo nome. */
@@ -192,6 +227,17 @@ function Compressed({ item }: { item: Item }) {
 export function Media({ item, onMeta }: Props) {
   if (item.isDir) return <div className="big"><KindIcon kind={item.kind} size={64} strokeWidth={1} /></div>;
   if (!item.size) return <Msg item={item}>Arquivo vazio.</Msg>;
+  if (OFFICE_SHEET.has(item.ext)) return <Office item={item}><Spreadsheet item={item} /></Office>;
+  if (OFFICE_DOC.has(item.ext)) {
+    // a miniatura do Windows mostra a 1ª página quando há Office (ou o arquivo foi salvo com uma)
+    return (
+      <Office item={item}>
+        <Thumb path={item.path} mtime={item.mtime} size={768} className="pv-fit"
+          loading={<Msg item={item}>Carregando…</Msg>}
+          fallback={<Msg item={item}>Sem prévia para este arquivo<OpenWith path={item.path} /></Msg>} />
+      </Office>
+    );
+  }
   switch (item.kind) {
     case "image": return <Picture item={item} onMeta={onMeta} />;
     case "video": case "audio": return <Player item={item} onMeta={onMeta} />;

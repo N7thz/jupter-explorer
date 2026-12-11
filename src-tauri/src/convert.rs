@@ -2,7 +2,7 @@
 //! com FFmpeg, planilhas para CSV/JSON com `calamine` e documentos para PDF com o LibreOffice.
 //! O original nunca é alterado: a saída é um arquivo novo ao lado, e Desfazer apaga só as saídas.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::windows::process::CommandExt;
@@ -38,6 +38,25 @@ pub fn targets(ext: &str) -> Vec<&'static str> {
     // "jpeg" → jpg seria só renomear
     t.retain(|f| *f != ext && !(ext == "jpeg" && *f == "jpg"));
     t
+}
+
+/// Opções da janela de conversão. Tudo vazio = a conversão padrão.
+#[derive(Deserialize, Default, Clone, Copy)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ConvertOpts {
+    /// imagem (JPG, WebP, AVIF): 1 a 100
+    quality: Option<u8>,
+    /// imagem: fator de redução (0.5 = 50%)
+    scale: Option<f64>,
+    /// imagem: largura máxima em px (só reduz)
+    max_width: Option<u32>,
+    /// vídeo: início e fim do trecho, em segundos
+    start: Option<f64>,
+    end: Option<f64>,
+    /// vídeo (MP4, WebM, GIF): altura máxima em px
+    height: Option<u32>,
+    /// vídeo (MP4, WebM): fator de qualidade do FFmpeg, menor é melhor
+    crf: Option<u8>,
 }
 
 #[derive(Default)]
@@ -78,7 +97,8 @@ pub fn convert_targets(ext: String) -> Vec<&'static str> {
 
 /// Converte `paths` para `to`, um por vez, avisando pelo evento "convert-progress".
 #[tauri::command]
-pub async fn convert(app: AppHandle, state: State<'_, ConvertState>, job: u32, paths: Vec<String>, to: String) -> Result<Summary, String> {
+pub async fn convert(app: AppHandle, state: State<'_, ConvertState>, job: u32, paths: Vec<String>, to: String, opts: Option<ConvertOpts>) -> Result<Summary, String> {
+    let opts = opts.unwrap_or_default();
     let cancel = Arc::new(AtomicBool::new(false));
     state.jobs.lock().unwrap().insert(job, cancel.clone());
     let to = to.to_lowercase();
@@ -95,7 +115,7 @@ pub async fn convert(app: AppHandle, state: State<'_, ConvertState>, job: u32, p
                 let _ = app2.emit("convert-progress", Progress { job, done, total, current: Some(p.clone()), fraction });
             };
             emit(None);
-            match convert_one(Path::new(p), &to, &cancel, &emit) {
+            match convert_one(Path::new(p), &to, &opts, &cancel, &emit) {
                 Ok(out) => s.outputs.push(out.to_string_lossy().into_owned()),
                 Err(_) if cancel.load(Ordering::SeqCst) => s.cancelled = true,
                 Err(message) => s.errors.push(Failure { path: p.clone(), message }),
@@ -154,7 +174,7 @@ fn output_for(src: &Path, to: &str) -> PathBuf {
     out
 }
 
-fn convert_one(src: &Path, to: &str, cancel: &AtomicBool, emit: &dyn Fn(Option<f64>)) -> Result<PathBuf, String> {
+fn convert_one(src: &Path, to: &str, opts: &ConvertOpts, cancel: &AtomicBool, emit: &dyn Fn(Option<f64>)) -> Result<PathBuf, String> {
     if !src.is_file() {
         return Err("O arquivo não existe mais.".into());
     }
@@ -164,14 +184,13 @@ fn convert_one(src: &Path, to: &str, cancel: &AtomicBool, emit: &dyn Fn(Option<f
     }
     let out = output_for(src, to);
     let r = if IMAGE_IN.contains(&ext.as_str()) {
-        image_to(src, &out, to)
+        image_to(src, &out, to, opts, cancel)
     } else if VIDEO_IN.contains(&ext.as_str()) || AUDIO_IN.contains(&ext.as_str()) {
-        ffmpeg(src, &out, to, cancel, emit)
+        ffmpeg(src, &out, to, opts, cancel, emit)
     } else if SHEET_IN.contains(&ext.as_str()) && to != "pdf" {
         sheet_to(src, &out, to)
     } else {
-        // Microsoft Office primeiro (quem tem costuma preferir), LibreOffice se não houver
-        ms_office_to_pdf(src, &out).or_else(|ms| office_to_pdf(src, &out).map_err(|lo| if ms.is_empty() { lo } else { ms }))
+        office_pdf_from(src, &out)
     };
     if r.is_err() {
         let _ = std::fs::remove_file(&out); // não deixa saída pela metade
@@ -189,15 +208,47 @@ fn load_image(src: &Path) -> Result<image::DynamicImage, String> {
     }
 }
 
-fn image_to(src: &Path, out: &Path, to: &str) -> Result<(), String> {
-    let img = load_image(src)?;
+/// Reduz mantendo a proporção; nunca amplia.
+fn resize(img: image::DynamicImage, o: &ConvertOpts) -> image::DynamicImage {
+    let w = img.width();
+    let scaled = o.scale.map_or(w, |s| (w as f64 * s).round() as u32);
+    let target = scaled.min(o.max_width.unwrap_or(w)).max(1);
+    if target >= w {
+        return img;
+    }
+    img.resize(target, u32::MAX, image::imageops::FilterType::Lanczos3)
+}
+
+/// O `image` só grava WebP sem perdas: com qualidade escolhida, quem grava é o FFmpeg.
+fn webp_lossy(img: &image::DynamicImage, out: &Path, quality: u8, cancel: &AtomicBool) -> Result<(), String> {
+    let tmp = std::env::temp_dir().join(format!("jupter-webp-{}-{}.png", std::process::id(), out.file_stem().unwrap_or_default().to_string_lossy()));
+    img.to_rgba8().save(&tmp).map_err(|e| format!("Falha ao preparar o WEBP: {e}"))?;
+    let q = quality.to_string();
+    let r = run_ffmpeg(&[], &tmp, &["-c:v", "libwebp", "-quality", &q], out, cancel, &mut |_, _| {}).map(drop);
+    let _ = std::fs::remove_file(&tmp);
+    r
+}
+
+fn image_to(src: &Path, out: &Path, to: &str, o: &ConvertOpts, cancel: &AtomicBool) -> Result<(), String> {
+    let img = resize(load_image(src)?, o);
+    let quality = o.quality.map(|q| q.clamp(1, 100));
+    let create = || std::fs::File::create(out).map(std::io::BufWriter::new).map_err(|e| e.to_string());
     let err = |e: image::ImageError| format!("Falha ao gravar {}: {e}", to.to_uppercase());
     match to {
         // JPG não tem transparência
-        "jpg" => img.to_rgb8().save_with_format(out, image::ImageFormat::Jpeg).map_err(err),
+        "jpg" => match quality {
+            Some(q) => image::codecs::jpeg::JpegEncoder::new_with_quality(create()?, q).encode_image(&img.to_rgb8()).map_err(err),
+            None => img.to_rgb8().save_with_format(out, image::ImageFormat::Jpeg).map_err(err),
+        },
         "png" => img.save_with_format(out, image::ImageFormat::Png).map_err(err),
-        "webp" => img.to_rgba8().save_with_format(out, image::ImageFormat::WebP).map_err(err),
-        "avif" => img.to_rgba8().save_with_format(out, image::ImageFormat::Avif).map_err(err),
+        "webp" => match quality {
+            Some(q) => webp_lossy(&img, out, q, cancel),
+            None => img.to_rgba8().save_with_format(out, image::ImageFormat::WebP).map_err(err),
+        },
+        "avif" => match quality {
+            Some(q) => img.to_rgba8().write_with_encoder(image::codecs::avif::AvifEncoder::new_with_speed_quality(create()?, 4, q)).map_err(err),
+            None => img.to_rgba8().save_with_format(out, image::ImageFormat::Avif).map_err(err),
+        },
         "pdf" => {
             let rgb = img.to_rgb8();
             let mut jpg = Vec::new();
@@ -274,18 +325,60 @@ fn find_tool(exe: &str, extra: &[&str]) -> Option<PathBuf> {
     std::env::split_paths(&path).map(|d| d.join(exe)).chain(extra.iter().map(PathBuf::from)).find(|p| p.exists())
 }
 
-fn ffmpeg(src: &Path, out: &Path, to: &str, cancel: &AtomicBool, emit: &dyn Fn(Option<f64>)) -> Result<(), String> {
-    let exe = find_tool("ffmpeg.exe", &[]).ok_or("O FFmpeg não foi encontrado (ffmpeg.exe ao lado do app ou no PATH).")?;
-    let args: &[&str] = match to {
-        "mp4" => &["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", "-c:a", "aac"],
-        "webm" => &["-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "32", "-row-mt", "1", "-c:a", "libopus"],
-        "gif" => &["-vf", "fps=12,scale='min(640,iw)':-2:flags=lanczos", "-an"],
-        "mp3" => &["-vn", "-c:a", "libmp3lame", "-q:a", "2"],
-        "ogg" => &["-vn", "-c:a", "libvorbis", "-q:a", "5"],
-        _ => &["-vn"], // wav, flac
+fn ffmpeg(src: &Path, out: &Path, to: &str, o: &ConvertOpts, cancel: &AtomicBool, emit: &dyn Fn(Option<f64>)) -> Result<(), String> {
+    let crf = o.crf.map(|c| c.clamp(0, 63).to_string());
+    let mut args: Vec<&str> = match to {
+        "mp4" => vec!["-c:v", "libx264", "-preset", "veryfast", "-crf", crf.as_deref().unwrap_or("23"), "-pix_fmt", "yuv420p", "-c:a", "aac"],
+        "webm" => vec!["-c:v", "libvpx-vp9", "-b:v", "0", "-crf", crf.as_deref().unwrap_or("32"), "-row-mt", "1", "-c:a", "libopus"],
+        "gif" => vec!["-an"],
+        "mp3" => vec!["-vn", "-c:a", "libmp3lame", "-q:a", "2"],
+        "ogg" => vec!["-vn", "-c:a", "libvorbis", "-q:a", "5"],
+        _ => vec!["-vn"], // wav, flac
     };
+    // -2 e trunc: o H.264 exige lados pares
+    let vf = match (to, o.height) {
+        ("gif", h) => {
+            let limit = h.map(|h| format!(",scale=-2:'min({h},ih)'")).unwrap_or_default();
+            Some(format!("fps=12,scale='min(640,iw)':-2:flags=lanczos{limit}"))
+        }
+        ("mp4" | "webm", Some(h)) => Some(format!("scale=-2:'trunc(min({h},ih)/2)*2'")),
+        _ => None,
+    };
+    if let Some(vf) = &vf {
+        args.extend(["-vf", vf]);
+    }
+    let from = o.start.unwrap_or(0.0).max(0.0);
+    if o.end.is_some_and(|end| end <= from) {
+        return Err("O fim do trecho precisa ser depois do início.".into());
+    }
+    let (ss, until) = (from.to_string(), o.end.map(|e| e.to_string()));
+    let mut input: Vec<&str> = vec![];
+    if o.start.is_some() {
+        input.extend(["-ss", &ss]);
+    }
+    if let Some(e) = &until {
+        input.extend(["-to", e]);
+    }
+    let total = run_ffmpeg(&input, src, &args, out, cancel, &mut |done, duration| {
+        let len = o.end.map_or(duration, |e| e.min(duration)) - from;
+        if len > 0.0 {
+            emit(Some((done / len).clamp(0.0, 1.0)));
+        }
+    })?;
+    // início depois do fim do vídeo: o FFmpeg "dá certo" e grava um arquivo vazio
+    if total.is_some_and(|d| from >= d) {
+        return Err("O início do trecho passa do fim do vídeo.".into());
+    }
+    Ok(())
+}
+
+/// Roda o FFmpeg; `progress` recebe (segundos já gravados, duração da entrada). Devolve a duração, se houver.
+fn run_ffmpeg(input: &[&str], src: &Path, args: &[&str], out: &Path, cancel: &AtomicBool, progress: &mut dyn FnMut(f64, f64)) -> Result<Option<f64>, String> {
+    let exe = find_tool("ffmpeg.exe", &[]).ok_or("O FFmpeg não foi encontrado (ffmpeg.exe ao lado do app ou no PATH).")?;
     let mut child = Command::new(exe)
-        .args(["-hide_banner", "-nostdin", "-y", "-i"])
+        .args(["-hide_banner", "-nostdin", "-y"])
+        .args(input)
+        .arg("-i")
         .arg(src)
         .args(args)
         .args(["-progress", "pipe:1", "-nostats"])
@@ -324,7 +417,7 @@ fn ffmpeg(src: &Path, out: &Path, to: &str, cancel: &AtomicBool, emit: &dyn Fn(O
             && let Some(d) = *duration.lock().unwrap()
             && d > 0.0
         {
-            emit(Some((us / 1e6 / d).clamp(0.0, 1.0)));
+            progress(us / 1e6, d);
         }
     }
     let status = child.wait().map_err(|e| e.to_string())?;
@@ -336,7 +429,8 @@ fn ffmpeg(src: &Path, out: &Path, to: &str, cancel: &AtomicBool, emit: &dyn Fn(O
         let last = log.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("erro desconhecido");
         return Err(format!("O FFmpeg falhou: {last}"));
     }
-    Ok(())
+    let total = *duration.lock().unwrap();
+    Ok(total)
 }
 
 /// "00:01:02.50, start..." → 62.5
@@ -371,15 +465,20 @@ fn sheet_to(src: &Path, out: &Path, to: &str) -> Result<(), String> {
 }
 
 /// Exporta para PDF pelo Word, Excel ou PowerPoint via COM. Erro vazio = Office não instalado (tenta o LibreOffice).
+pub(crate) fn office_pdf_from(src: &Path, out: &Path) -> Result<(), String> {
+    // Microsoft Office primeiro (quem tem costuma preferir), LibreOffice se não houver
+    ms_office_to_pdf(src, out).or_else(|ms| office_to_pdf(src, out).map_err(|lo| if ms.is_empty() { lo } else { ms }))
+}
+
 fn ms_office_to_pdf(src: &Path, out: &Path) -> Result<(), String> {
     let ext = ext_of(src);
     // caminhos vão por variável de ambiente, nunca dentro do texto do script
     let script = if SHEET_IN.contains(&ext.as_str()) {
-        "$a=New-Object -ComObject Excel.Application; $a.DisplayAlerts=$false; try { $d=$a.Workbooks.Open($env:JSRC, 0, $true); $d.ExportAsFixedFormat(0, $env:JOUT); $d.Close($false) } finally { $a.Quit() }"
-    } else if ["pptx", "ppt", "odp"].contains(&ext.as_str()) {
-        "$a=New-Object -ComObject PowerPoint.Application; try { $d=$a.Presentations.Open($env:JSRC, -1, 0, 0); $d.SaveAs($env:JOUT, 32); $d.Close() } finally { $a.Quit() }"
+        "$a=New-Object -ComObject Excel.Application; $a.DisplayAlerts=$false; $a.AutomationSecurity=3; try { $d=$a.Workbooks.Open($env:JSRC, 0, $true, 5, 'x'); $d.ExportAsFixedFormat(0, $env:JOUT); $d.Close($false) } finally { $a.Quit() }"
+    } else if ["pptx", "ppt", "pptm", "ppsx", "pps", "odp"].contains(&ext.as_str()) {
+        "$a=New-Object -ComObject PowerPoint.Application; $s=$a.AutomationSecurity; $a.AutomationSecurity=3; try { $d=$a.Presentations.Open($env:JSRC, -1, 0, 0); $d.SaveAs($env:JOUT, 32); $d.Close() } finally { $a.AutomationSecurity=$s; if ($a.Presentations.Count -eq 0) { $a.Quit() } }"
     } else {
-        "$a=New-Object -ComObject Word.Application; $a.Visible=$false; $a.DisplayAlerts=0; try { $d=$a.Documents.Open($env:JSRC, $false, $true); $d.ExportAsFixedFormat($env:JOUT, 17); $d.Close(0) } finally { $a.Quit() }"
+        "$a=New-Object -ComObject Word.Application; $a.Visible=$false; $a.DisplayAlerts=0; $a.AutomationSecurity=3; try { $d=$a.Documents.Open($env:JSRC, $false, $true, $false, 'x'); $d.ExportAsFixedFormat($env:JOUT, 17); $d.Close(0) } finally { $a.Quit() }"
     };
     let o = Command::new("powershell.exe")
         .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script])
@@ -447,21 +546,75 @@ mod tests {
         image::RgbaImage::from_pixel(40, 30, image::Rgba([200, 10, 10, 255])).save(&src).unwrap();
         let no = AtomicBool::new(false);
         for to in ["jpg", "webp", "pdf"] {
-            let out = convert_one(&src, to, &no, &|_| {}).unwrap();
+            let out = convert_one(&src, to, &ConvertOpts::default(), &no, &|_| {}).unwrap();
             assert!(out.exists(), "{to}");
         }
         // não sobrescreve: segunda conversão vira "teste (2).jpg"
-        assert!(convert_one(&src, "jpg", &no, &|_| {}).unwrap().ends_with("teste (2).jpg"));
+        assert!(convert_one(&src, "jpg", &ConvertOpts::default(), &no, &|_| {}).unwrap().ends_with("teste (2).jpg"));
         assert!(image::open(dir.join("teste.jpg")).is_ok());
         assert!(std::fs::read(dir.join("teste.pdf")).unwrap().starts_with(b"%PDF-1.4"));
-        assert!(convert_one(&src, "mp4", &no, &|_| {}).is_err());
+        assert!(convert_one(&src, "mp4", &ConvertOpts::default(), &no, &|_| {}).is_err());
         // sem Office nem LibreOffice nesta máquina: mensagem clara, sem PDF pela metade
         let doc = dir.join("nota.txt");
         std::fs::write(&doc, "oi").unwrap();
-        match convert_one(&doc, "pdf", &no, &|_| {}) {
+        match convert_one(&doc, "pdf", &ConvertOpts::default(), &no, &|_| {}) {
             Ok(out) => assert!(out.exists()),
             Err(e) => assert!(e.contains("Office") || e.contains("LibreOffice"), "{e}"),
         }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn opcoes_de_conversao() {
+        let dir = std::env::temp_dir().join(format!("jupter-opts-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("ruido.png");
+        image::RgbImage::from_fn(200, 100, |x, y| image::Rgb([(x * 37 % 256) as u8, (y * 91 % 256) as u8, ((x * y) % 256) as u8])).save(&src).unwrap();
+        let no = AtomicBool::new(false);
+        let run = |to: &str, o: ConvertOpts| convert_one(&src, to, &o, &no, &|_| {}).unwrap();
+        let size = |p: &Path| std::fs::metadata(p).unwrap().len();
+        for to in ["jpg", "avif"] {
+            let low = run(to, ConvertOpts { quality: Some(10), ..Default::default() });
+            let high = run(to, ConvertOpts { quality: Some(95), ..Default::default() });
+            assert!(size(&low) < size(&high), "{to}");
+        }
+        let half = run("jpg", ConvertOpts { scale: Some(0.5), ..Default::default() });
+        assert_eq!(image::image_dimensions(half).unwrap(), (100, 50));
+        let max = run("webp", ConvertOpts { max_width: Some(80), ..Default::default() });
+        assert_eq!(image::image_dimensions(max).unwrap(), (80, 40));
+        // largura máxima maior que a imagem não amplia
+        let same = run("jpg", ConvertOpts { max_width: Some(4000), ..Default::default() });
+        assert_eq!(image::image_dimensions(same).unwrap(), (200, 100));
+        // trecho invertido é recusado antes de rodar o FFmpeg, sem deixar arquivo
+        let video = dir.join("v.mp4");
+        std::fs::write(&video, "x").unwrap();
+        let bad = ConvertOpts { start: Some(5.0), end: Some(2.0), ..Default::default() };
+        assert!(convert_one(&video, "webm", &bad, &no, &|_| {}).unwrap_err().contains("fim do trecho"));
+        assert!(!dir.join("v.webm").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Precisa do FFmpeg: `cargo test -p jupter-explorer -- --include-ignored` com ele no PATH.
+    #[test]
+    #[ignore]
+    fn opcoes_com_ffmpeg() {
+        let dir = std::env::temp_dir().join(format!("jupter-ff-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("v.mp4");
+        let exe = find_tool("ffmpeg.exe", &[]).expect("ffmpeg");
+        let ok = Command::new(&exe).args(["-loglevel", "error", "-f", "lavfi", "-i", "testsrc=duration=4:size=640x480:rate=10"]).arg(&src).status().unwrap();
+        assert!(ok.success());
+        let no = AtomicBool::new(false);
+        let cut = ConvertOpts { start: Some(1.0), end: Some(3.0), height: Some(240), crf: Some(28), ..Default::default() };
+        for to in ["webm", "gif"] {
+            assert!(convert_one(&src, to, &cut, &no, &|_| {}).unwrap().exists(), "{to}");
+        }
+        let late = ConvertOpts { start: Some(60.0), ..Default::default() };
+        assert!(convert_one(&src, "webm", &late, &no, &|_| {}).is_err());
+        let png = dir.join("i.png");
+        image::RgbImage::from_pixel(64, 64, image::Rgb([9, 9, 9])).save(&png).unwrap();
+        let webp = convert_one(&png, "webp", &ConvertOpts { quality: Some(60), ..Default::default() }, &no, &|_| {}).unwrap();
+        assert_eq!(image::image_dimensions(webp).unwrap(), (64, 64));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

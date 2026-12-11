@@ -16,6 +16,8 @@ export type SearchResult = {
   total: number;
   /** tempo da busca no índice */
   ms: number;
+  /** com filtro de tamanho/data: nem todos os nomes que casam foram examinados */
+  partial: boolean;
 };
 
 export type SearchOpts = {
@@ -27,6 +29,11 @@ export type SearchOpts = {
   exts?: string[];
   /** "C:\\" ...; vazio = todos */
   drives?: string[];
+  /** bytes, inclusivos; filtro de tamanho deixa as pastas de fora */
+  minSize?: number;
+  maxSize?: number;
+  /** ms desde epoch */
+  modifiedAfter?: number;
 };
 
 /** Sem diferenciar maiúsculas nem acentos. Em erro, rejeita com string pt-BR. */

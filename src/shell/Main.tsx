@@ -56,7 +56,7 @@ type Props = {
   previewOn: boolean;
   onTogglePreview: () => void;
   /** ações do menu de contexto que dependem do app (fixar, converter) */
-  actions: Pick<MenuActions, "isPinned" | "togglePin" | "convert" | "converting">;
+  actions: Pick<MenuActions, "isPinned" | "togglePin" | "convert" | "converting" | "cut" | "copyItems" | "paste" | "rename" | "trash">;
 };
 
 export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, onPick, onSelectAll, query, onQuery, errors, previewOn, onTogglePreview, actions }: Props) {
@@ -121,12 +121,20 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
       onPick(it.path, { shift: e.shiftKey, cursorOnly: e.ctrlKey && !e.shiftKey });
     } else if (k === " " && e.ctrlKey && items[cursor]) onPick(items[cursor].path, { ctrl: true });
     else if (k.toLowerCase() === "a" && e.ctrlKey) onSelectAll();
+    else if (k.toLowerCase() === "c" && e.ctrlKey && !e.shiftKey) actions.copyItems(chosen().map((i) => i.path));
+    else if (k.toLowerCase() === "x" && e.ctrlKey) actions.cut(chosen().map((i) => i.path));
+    else if (k.toLowerCase() === "v" && e.ctrlKey) actions.paste?.(path);
+    else if (k === "Delete") actions.trash(chosen());
+    else if (k === "F2") actions.rename(chosen());
     else if (k === "Enter") open(items[cursor]);
     else if (k === "Backspace") nav.up();
     else if (k === "Escape" && query) onQuery("");
     else return;
     e.preventDefault();
   };
+
+  // as ações de teclado valem para a seleção, ou para o item do cursor se nada estiver marcado
+  const chosen = () => { const m = items.filter((it) => sel.marked.has(it.path)); return m.length ? m : items[cursor] ? [items[cursor]] : []; };
 
   const onFilterKey = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") { onQuery(""); scroller.current?.focus(); }
@@ -317,7 +325,7 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
         )}
       </div>
       </MenuContextTrigger>
-      <ItemMenu items={ctxItems} folder={path} a={menu} />
+      <ItemMenu items={ctxItems} folder={path} all={items} a={menu} />
       </Menu>
 
       <div className="status">

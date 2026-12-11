@@ -272,7 +272,7 @@ fn answer(pipe: File, slots: &Slots) {
         let wanted = |root: &str| req.drives.is_empty() || req.drives.iter().any(|d| d.eq_ignore_ascii_case(root));
         let guards: Vec<_> = slots.iter().map(|s| s.read().unwrap()).filter(|s| wanted(&s.root)).collect();
         let indexes: Vec<&Index> = guards.iter().filter_map(|s| s.index.as_ref()).collect();
-        serde_json::to_vec(&search(&indexes, &req.q, Some(req.limit.unwrap_or(LIMIT).min(1000)), &req.exts))
+        serde_json::to_vec(&search(&indexes, &req.q, Some(req.limit.unwrap_or(LIMIT).min(5000)), &req.exts))
     };
     if let Ok(mut out) = out {
         out.push(b'\n');

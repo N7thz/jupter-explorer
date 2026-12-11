@@ -1,5 +1,7 @@
-import { AppWindow, ChevronRight, Copy, ExternalLink, FolderOpen, FolderSearch, Info, LayoutGrid, List, Pin, PinOff, PlusSquare, RefreshCw, RotateCw } from "lucide-react";
+import { AppWindow, ChevronRight, ClipboardPaste, Copy, CopyPlus, Pencil, Scissors, Trash2, ExternalLink, FolderOpen, FolderSearch, Info, LayoutGrid, List, Pin, PinOff, PlusSquare, RefreshCw, RotateCw } from "lucide-react";
 import { MenuContent, MenuItem, MenuItemIcon, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger } from "@ui-sdk/react/menu";
+import { useEffect, useState } from "react";
+import { convertTargets } from "../api/convert";
 import { openWith } from "../api/preview";
 import { revealInExplorer } from "../api/search";
 import { showProperties } from "../api/system";
@@ -19,6 +21,12 @@ export type MenuActions = {
   converting: boolean;
   view: "list" | "grid";
   setView: (v: "list" | "grid") => void;
+  cut: (paths: string[]) => void;
+  copyItems: (paths: string[]) => void;
+  /** cola na pasta; undefined quando não há nada copiado */
+  paste?: (dest: string) => void;
+  rename: (items: Item[]) => void;
+  trash: (items: Item[]) => void;
   /** mostra a falha de uma ação (o arquivo sumiu, sem permissão) */
   fail: (msg: string) => void;
 };
@@ -26,7 +34,41 @@ export type MenuActions = {
 const copy = (text: string) => navigator.clipboard.writeText(text);
 
 /** Menu do clique direito: itens selecionados, ou a pasta quando o clique foi na área vazia. */
-export function ItemMenu({ items, folder, a }: { items: Item[]; folder: string; a: MenuActions }) {
+/** "Converter todos os .heic (12)" para as extensões conversíveis da pasta, as mais comuns primeiro. */
+function FolderConvert({ all, a }: { all: Item[]; a: MenuActions }) {
+  const groups = new Map<string, Item[]>();
+  for (const it of all) if (!it.isDir && it.ext) groups.set(it.ext, [...(groups.get(it.ext) ?? []), it]);
+  const exts = [...groups.keys()].sort((x, y) => groups.get(y)!.length - groups.get(x)!.length).slice(0, 12);
+  const key = exts.join(" ");
+  const [targets, setTargets] = useState<Record<string, string[]>>({});
+  useEffect(() => {
+    let live = true;
+    Promise.all(exts.map((e) => convertTargets(e).catch(() => [] as string[])))
+      .then((t) => live && setTargets(Object.fromEntries(exts.map((e, i) => [e, t[i]]))));
+    return () => { live = false; };
+  }, [key]);
+  const ok = exts.filter((e) => targets[e]?.length).slice(0, 6);
+  if (!ok.length) return null;
+  return (
+    <MenuSub>
+      <MenuSubTrigger className="mi" disabled={a.converting} title={a.converting ? "Espere a conversão atual terminar" : undefined}>
+        <MenuItemIcon><RefreshCw {...I} /></MenuItemIcon>Converter a pasta<ChevronRight className="more" size={14} strokeWidth={1.5} aria-hidden />
+      </MenuSubTrigger>
+      <MenuSubContent className="menu">
+        {ok.map((e) => (
+          <MenuSub key={e}>
+            <MenuSubTrigger className="mi">Todos os .{e} ({formatCount(groups.get(e)!.length)})<ChevronRight className="more" size={14} strokeWidth={1.5} aria-hidden /></MenuSubTrigger>
+            <MenuSubContent className="menu sub">
+              {targets[e].map((f) => <MenuItem key={f} className="mi" onSelect={() => a.convert(groups.get(e)!.map((x) => x.path), f)}>{LABEL[f] ?? f.toUpperCase()}</MenuItem>)}
+            </MenuSubContent>
+          </MenuSub>
+        ))}
+      </MenuSubContent>
+    </MenuSub>
+  );
+}
+
+export function ItemMenu({ items, folder, all, a }: { items: Item[]; folder: string; all: Item[]; a: MenuActions }) {
   const run = (p: Promise<unknown>) => p.catch((e) => a.fail(String(e)));
   const files = items.filter((it) => !it.isDir);
   const one = items.length === 1 ? items[0] : undefined;
@@ -42,7 +84,9 @@ export function ItemMenu({ items, folder, a }: { items: Item[]; folder: string; 
         <>
           <Act icon={<RotateCw {...I} />} label="Atualizar" onSelect={a.reload} />
           <Act icon={<PlusSquare {...I} />} label="Abrir em nova aba" onSelect={() => a.openInNewTab(folder)} />
+          {a.paste && <Act icon={<ClipboardPaste {...I} />} label="Colar" onSelect={() => a.paste!(folder)} />}
           <Act icon={<Copy {...I} />} label="Copiar caminho da pasta" onSelect={() => copy(folder)} />
+          <FolderConvert all={all} a={a} />
           <MenuSeparator className="msep" />
           {a.view === "grid"
             ? <Act icon={<List {...I} />} label="Ver como lista" onSelect={() => a.setView("list")} />
@@ -65,6 +109,12 @@ export function ItemMenu({ items, folder, a }: { items: Item[]; folder: string; 
               </MenuSubContent>
             </MenuSub>
           )}
+          <MenuSeparator className="msep" />
+          <Act icon={<Scissors {...I} />} label="Recortar" onSelect={() => a.cut(items.map((i) => i.path))} />
+          <Act icon={<CopyPlus {...I} />} label="Copiar" onSelect={() => a.copyItems(items.map((i) => i.path))} />
+          {one?.isDir && a.paste && <Act icon={<ClipboardPaste {...I} />} label="Colar dentro" onSelect={() => a.paste!(one.path)} />}
+          <Act icon={<Pencil {...I} />} label={one ? "Renomear" : `Renomear ${formatCount(items.length)} itens`} onSelect={() => a.rename(items)} />
+          <Act icon={<Trash2 {...I} />} label="Mover para a Lixeira" onSelect={() => a.trash(items)} />
           <MenuSeparator className="msep" />
           <Act icon={<Copy {...I} />} label={one ? "Copiar caminho" : `Copiar ${formatCount(items.length)} caminhos`} onSelect={() => copy(items.map((it) => it.path).join("\r\n"))} />
           {one?.isDir && (a.isPinned(one.path)

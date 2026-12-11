@@ -38,3 +38,10 @@ export const showProperties = (path: string) => invoke<void>("show_properties", 
 
 /** Inicia o arrasto do Windows com estes arquivos (chamar com o botão do mouse ainda apertado). */
 export const dragOut = (paths: string[]) => invoke<void>("drag_out", { paths });
+
+/** O Jupter está como explorador padrão (pastas, discos e Win+E)? */
+export const defaultExplorerState = () => invoke<boolean>("default_explorer_state");
+/** Liga/desliga; devolve o estado final. Rejeita fora do app instalado. */
+export const setDefaultExplorer = (on: boolean) => invoke<boolean>("set_default_explorer", { on });
+/** Pasta passada na linha de comando ao abrir o app, se houver. */
+export const startupFolder = () => invoke<string | null>("startup_folder");

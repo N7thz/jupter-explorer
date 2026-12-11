@@ -1,7 +1,7 @@
 //! Busca em todos os discos: pelo serviço `jupter-indexer` (MFT + journal) nos discos que ele
 //! cobre e por índice local (varredura em segundo plano, salvo em disco) nos outros.
 
-use jupter_index::{DriveState, Index, Request, SearchResult, current_user_sid, merge, search as find, service};
+use jupter_index::{DriveState, Hit, Index, LIMIT, Request, SearchResult, current_user_sid, merge, search as find, service};
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
@@ -49,6 +49,34 @@ pub struct SearchOpts {
     exts: Vec<String>,
     #[serde(default)]
     drives: Vec<String>,
+    min_size: Option<u64>,
+    max_size: Option<u64>,
+    /// ms desde epoch
+    modified_after: Option<i64>,
+}
+
+/// Quantos nomes são examinados quando há filtro de tamanho ou data.
+const CANDIDATES: usize = 5000;
+
+impl SearchOpts {
+    fn filtered(&self) -> bool {
+        self.min_size.is_some() || self.max_size.is_some() || self.modified_after.is_some()
+    }
+
+    /// Item sem o metadado pedido (pasta não tem tamanho) fica de fora.
+    fn keeps(&self, h: &Hit) -> bool {
+        self.min_size.is_none_or(|min| h.size.is_some_and(|s| s >= min))
+            && self.max_size.is_none_or(|max| h.size.is_some_and(|s| s <= max))
+            && self.modified_after.is_none_or(|t| h.modified.is_some_and(|m| m >= t))
+    }
+}
+
+#[derive(Serialize)]
+pub struct SearchResponse {
+    #[serde(flatten)]
+    result: SearchResult,
+    /// há mais nomes que casam do que os examinados pelo filtro
+    partial: bool,
 }
 
 /// Inicia o acompanhamento: a cada segundo vê o serviço, liga/desliga índices locais e avisa a tela.
@@ -151,7 +179,7 @@ fn scan(root: &str) -> Arc<Local> {
 }
 
 #[tauri::command]
-pub async fn search(opts: SearchOpts, state: State<'_, SearchState>) -> Result<SearchResult, String> {
+pub async fn search(opts: SearchOpts, state: State<'_, SearchState>) -> Result<SearchResponse, String> {
     let wanted = |root: &str| opts.drives.is_empty() || opts.drives.iter().any(|d| d.eq_ignore_ascii_case(root));
     let locals: Vec<Arc<Index>> = state
         .local
@@ -164,9 +192,12 @@ pub async fn search(opts: SearchOpts, state: State<'_, SearchState>) -> Result<S
     let remote: Vec<String> = state.service_ready.lock().unwrap().iter().filter(|r| wanted(r)).cloned().collect();
     tauri::async_runtime::spawn_blocking(move || {
         let refs: Vec<&Index> = locals.iter().map(Arc::as_ref).collect();
-        let mut results = vec![find(&refs, &opts.query, opts.limit, &opts.exts)];
+        let limit = opts.limit.unwrap_or(LIMIT);
+        // o índice não guarda tamanho nem data: com filtro, pega mais candidatos e filtra depois de ler o disco
+        let take = if opts.filtered() { CANDIDATES } else { limit };
+        let mut results = vec![find(&refs, &opts.query, Some(take), &opts.exts)];
         if !remote.is_empty() {
-            let req = Request { q: opts.query.clone(), limit: opts.limit, exts: opts.exts.clone(), drives: remote, status: false };
+            let req = Request { q: opts.query.clone(), limit: Some(take), exts: opts.exts.clone(), drives: remote, status: false };
             let res = service::query(&req)
                 .map_err(|e| e.to_string())
                 .and_then(|b| serde_json::from_slice::<SearchResult>(&b).map_err(|e| e.to_string()));
@@ -176,14 +207,22 @@ pub async fn search(opts: SearchOpts, state: State<'_, SearchState>) -> Result<S
                 Err(_) => {} // fica com os discos locais; o acompanhamento volta a varrer se o serviço sumiu
             }
         }
-        let mut r = merge(results, &opts.query, opts.limit);
+        let mut r = merge(results, &opts.query, Some(take));
+        // shortcut: um metadata por candidato, em série; guardar tamanho/data no índice se ficar lento
         for h in &mut r.hits {
             if let Ok(m) = std::fs::symlink_metadata(&h.path) {
                 h.size = (!m.is_dir()).then(|| m.len());
                 h.modified = m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64);
             }
         }
-        Ok(r)
+        let mut partial = false;
+        if opts.filtered() {
+            partial = r.total > r.hits.len();
+            r.hits.retain(|h| opts.keeps(h));
+            r.total = r.hits.len();
+            r.hits.truncate(limit);
+        }
+        Ok(SearchResponse { result: r, partial })
     })
     .await
     .map_err(|e| format!("Falha na busca: {e}"))?
@@ -225,4 +264,18 @@ pub async fn reveal_in_explorer(path: String) -> Result<(), String> {
         .spawn()
         .map(|_| ())
         .map_err(|e| format!("Não foi possível abrir o Explorer: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn filtra_por_tamanho_e_data() {
+        let o: SearchOpts = serde_json::from_str(r#"{"query":"a","minSize":10,"maxSize":20,"modifiedAfter":100}"#).unwrap();
+        let hit = |size, modified| Hit { path: String::new(), name: String::new(), is_dir: false, size, modified };
+        assert!(o.filtered() && o.keeps(&hit(Some(10), Some(100))) && o.keeps(&hit(Some(20), Some(101))));
+        assert!(!o.keeps(&hit(Some(9), Some(100))) && !o.keeps(&hit(Some(21), Some(100))));
+        assert!(!o.keeps(&hit(None, Some(100))) && !o.keeps(&hit(Some(15), Some(99))));
+    }
 }

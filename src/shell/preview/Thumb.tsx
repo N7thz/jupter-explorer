@@ -15,10 +15,12 @@ function pump() {
   }
 }
 
-type Props = { path: string; mtime: number; size: number; className: string; fallback: ReactNode };
+type Props = { path: string; mtime: number; size: number; className: string; fallback: ReactNode;
+  /** no lugar do `fallback` enquanto o Windows ainda não respondeu */
+  loading?: ReactNode };
 
 /** Miniatura do Windows num canvas; mostra `fallback` enquanto não há. */
-export function Thumb({ path, mtime, size, className, fallback }: Props) {
+export function Thumb({ path, mtime, size, className, fallback, loading = fallback }: Props) {
   const key = `${size}|${mtime}|${path}`;
   const canvas = useRef<HTMLCanvasElement>(null);
   const [, redraw] = useState(0);
@@ -40,5 +42,5 @@ export function Thumb({ path, mtime, size, className, fallback }: Props) {
 
   useEffect(() => { if (img) canvas.current?.getContext("2d")?.putImageData(img, 0, 0); }, [img]);
 
-  return img ? <canvas ref={canvas} className={className} width={img.width} height={img.height} aria-hidden /> : <>{fallback}</>;
+  return img ? <canvas ref={canvas} className={className} width={img.width} height={img.height} aria-hidden /> : <>{img === undefined ? loading : fallback}</>;
 }

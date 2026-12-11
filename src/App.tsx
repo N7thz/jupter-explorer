@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { type Drive, knownFolders, listDrives, openPath } from "./api/system";
+import { type Drive, defaultExplorerState, knownFolders, listDrives, openPath, setDefaultExplorer, startupFolder } from "./api/system";
+import { listen } from "@tauri-apps/api/event";
 import { TitleBar } from "./TitleBar";
 import { crumbsOf, type Item, parentOf, type Sort, sortItems } from "./shell/folder";
 import { Main, type Nav } from "./shell/Main";
 import { Preview } from "./shell/Preview";
-import { Search } from "./shell/Search";
+import { Search, type SearchCommand } from "./shell/Search";
+import { useOps } from "./shell/Ops";
+import { UpdateStrip } from "./shell/Update";
 import { useConvert } from "./shell/Convert";
 import { emptySelection, filterByName, keepOnly, type Mods, moveCursor, pick, type Selection, selectAll, single } from "./shell/selection";
 import { type Known, Sidebar } from "./shell/Sidebar";
@@ -82,6 +85,15 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
 
   const upd = (f: (s: T.TabsState) => T.TabsState) => setTabs((s) => (s ? f(s) : s));
 
+  // o Windows pedindo uma pasta (Jupter como explorador padrão): ao abrir e quando já está aberto
+  const [isDefault, setIsDefault] = useState(false);
+  useEffect(() => {
+    defaultExplorerState().then(setIsDefault).catch(() => {});
+    startupFolder().then((p) => { if (p) upd((s) => T.open(s, p)); }).catch(() => {});
+    const un = listen<string | null>("open-folder", (e) => upd((s) => T.open(s, e.payload ?? home)));
+    return () => { un.then((f) => f()); };
+  }, []);
+
   // pasta nova (ou outra aba): limpa o filtro; seleciona o item pedido, a pasta de onde viemos ou o primeiro
   const loadedPath = useRef<string | null>(null);
   useEffect(() => {
@@ -124,6 +136,7 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
     upd((s) => T.go(s, dir));
   };
   const conv = useConvert(reveal);
+  const ops = useOps(reveal);
   const nav: Nav = {
     canBack: tab.hist.at > 0,
     canForward: tab.hist.at < tab.hist.list.length - 1,
@@ -137,8 +150,8 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
   };
 
   // atalhos da janela
-  const live = useRef({ nav, home, tab, folder });
-  live.current = { nav, home, tab, folder };
+  const live = useRef({ nav, home, tab, folder, ops });
+  live.current = { nav, home, tab, folder, ops };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const { nav, home, tab, folder } = live.current;
@@ -151,6 +164,7 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
       else if (e.altKey && k === "arrowright") nav.forward();
       else if (e.altKey && k === "arrowup") nav.up();
       else if (k === "f5") folder.reload();
+      else if (e.ctrlKey && k === "z" && !(e.target instanceof HTMLInputElement)) live.current.ops.undo();
       else if (e.ctrlKey && k === "p") setPreviewOn((v) => !v); // Ctrl+P também tira a impressão do WebView
       else return;
       e.preventDefault();
@@ -173,6 +187,25 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
   const isPinned = (p: string) => pinned.some((x) => same(x, p));
   const togglePin = (p: string) => setPinned((x) => (isPinned(p) ? (x ?? []).filter((y) => !same(y, p)) : [...(x ?? []), p]));
 
+  // ações do Ctrl+K com ">"
+  const commands: SearchCommand[] = [
+    { id: "tab", label: "Nova aba", hint: "Ctrl+T", run: () => upd((s) => T.open(s, home)) },
+    { id: "close", label: "Fechar aba", hint: "Ctrl+W", run: () => upd((s) => T.close(s, tab.id, home)) },
+    { id: "preview", label: previewOn ? "Esconder a prévia" : "Mostrar a prévia", hint: "Ctrl+P", run: () => setPreviewOn((v) => !v) },
+    { id: "reload", label: "Atualizar a pasta", hint: "F5", run: folder.reload },
+    { id: "up", label: "Pasta acima", hint: "Alt+↑", keywords: "subir", run: nav.up },
+    { id: "undo", label: "Desfazer a última operação", hint: "Ctrl+Z", run: ops.undo },
+    { id: "default-explorer", label: isDefault ? "Voltar a abrir pastas no Explorer do Windows" : "Usar o Jupter como explorador padrão",
+      keywords: "win+e padrão pastas windows explorer", hint: isDefault ? "ligado" : undefined,
+      run: () => setDefaultExplorer(!isDefault)
+        .then((on) => { setIsDefault(on); ops.notify(on ? "Pastas, discos e Win+E agora abrem no Jupter" : "Pastas voltam a abrir no Explorer do Windows"); })
+        .catch((e) => ops.notify("Não deu para trocar o explorador padrão", String(e))) },
+    ...(ops.clip ? [{ id: "paste", label: `Colar ${ops.clip.paths.length} ${ops.clip.paths.length === 1 ? "item" : "itens"} aqui`, hint: "Ctrl+V", run: () => ops.paste(path) }] : []),
+    ...(known ? ([["home", "Início", known.home], ["downloads", "Downloads", known.downloads], ["documents", "Documentos", known.documents], ["desktop", "Área de trabalho", known.desktop]] as const)
+      .map(([id, name, p]) => ({ id: `go-${id}`, label: `Ir para ${name}`, keywords: "abrir pasta", run: () => nav.go(p) })) : []),
+    ...drives.map((d) => ({ id: `drive-${d.root}`, label: `Ir para o disco ${d.root.replace(/\\$/, "")}${d.label ? ` (${d.label})` : ""}`, keywords: "disco unidade", run: () => nav.go(d.root) })),
+  ];
+
   return (
     <div className={`app${previewOn ? "" : " nopv"}`}>
       <Sidebar current={path} known={known} pinned={pinned} recent={recent} drives={drives}
@@ -188,7 +221,8 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
         sel={sel} onPick={onPick} onSelectAll={() => setSel((s) => selectAll(s, paths))}
         query={query} onQuery={setQuery} errors={conv.errors}
         previewOn={previewOn} onTogglePreview={() => setPreviewOn((v) => !v)}
-        actions={{ isPinned, togglePin, convert: conv.start, converting: conv.busy }} />
+        actions={{ isPinned, togglePin, convert: conv.start, converting: conv.busy,
+          cut: ops.cut, copyItems: ops.copy, paste: ops.clip ? ops.paste : undefined, rename: ops.rename, trash: ops.trash }} />
       {previewOn && <Preview item={marked.length > 1 ? undefined : cursorItem} many={marked.length > 1 ? marked : undefined}
         onOpen={(it: Item) => (it.isDir ? nav.go : openFile)(it.path)}
         pinned={!!cursorItem && isPinned(cursorItem.path)}
@@ -196,8 +230,10 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
         onConvert={conv.start} converting={conv.busy} />}
       <Search open={searching} onOpenChange={setSearching} recent={recent}
         onOpen={(h) => (h.isDir ? nav.go : openFile)(h.path)}
-        onReveal={(h) => reveal(h.path)} />
+        onReveal={(h) => reveal(h.path)} commands={commands} />
       {conv.strip}
+      {ops.ui}
+      <UpdateStrip />
     </div>
   );
 }

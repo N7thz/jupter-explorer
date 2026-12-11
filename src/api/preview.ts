@@ -11,6 +11,8 @@ export const fileInfo = (path: string) => invoke<FileInfo>("file_info", { path }
 export const readHead = async (path: string, max: number) => new Uint8Array(await invoke<ArrayBuffer>("read_head", { path, max }));
 export const listArchive = (path: string) => invoke<Archive>("list_archive", { path });
 export const readSheet = (path: string) => invoke<Sheet>("read_sheet", { path });
+/** Gera (ou acha em cache) o documento do Office inteiro como PDF temporário e devolve o caminho. */
+export const officePdf = (path: string) => invoke<string>("office_pdf", { path });
 export const openWith = (path: string) => invoke<void>("open_with", { path });
 /** Miniatura do Windows já em pixels; rejeita quando não há. */
 export async function thumbnail(path: string, size: number): Promise<ImageData> {

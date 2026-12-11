@@ -67,6 +67,14 @@
     },
     "resources": {
       "binaries/FFMPEG-LICENSE.txt": "FFMPEG-LICENSE.txt"
+    },
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDlDQTUxN0NDM0I0NTc0NUMKUldSY2RFVTd6QmVsbkphVW03K0crZ1ZFem5CeVZpaW9WTm9QR0JoTmlyZEN2Zm1rNzlFdW15aTAK",
+      "endpoints": ["https://github.com/N7thz/jupter-explorer/releases/latest/download/latest.json"],
+      "windows": { "installMode": "passive" }
     }
   }
 }

@@ -49,3 +49,11 @@ export function formatDuration(s: number): string {
   const t = Math.round(s), h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, p = (n: number) => String(n).padStart(2, "0");
   return h ? `${h}:${p(m)}:${p(t % 60)}` : `${m}:${p(t % 60)}`;
 }
+
+/** "1:30", "1:02:03" ou "90" → segundos. null = não é um tempo. */
+export function parseTime(text: string): number | null {
+  const parts = text.trim().replace(",", ".").split(":");
+  if (parts.length > 3 || !parts.every((p, i) => (i < parts.length - 1 ? /^\d+$/ : /^\d+(\.\d+)?$/).test(p))) return null;
+  if (parts.slice(1).some((p) => Number(p) >= 60)) return null;
+  return parts.reduce((s, p) => s * 60 + Number(p), 0);
+}
