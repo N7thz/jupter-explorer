@@ -170,7 +170,8 @@ fn convert_one(src: &Path, to: &str, cancel: &AtomicBool, emit: &dyn Fn(Option<f
     } else if SHEET_IN.contains(&ext.as_str()) && to != "pdf" {
         sheet_to(src, &out, to)
     } else {
-        office_to_pdf(src, &out)
+        // Microsoft Office primeiro (quem tem costuma preferir), LibreOffice se não houver
+        ms_office_to_pdf(src, &out).or_else(|ms| office_to_pdf(src, &out).map_err(|lo| if ms.is_empty() { lo } else { ms }))
     };
     if r.is_err() {
         let _ = std::fs::remove_file(&out); // não deixa saída pela metade
@@ -369,12 +370,41 @@ fn sheet_to(src: &Path, out: &Path, to: &str) -> Result<(), String> {
     w.and_then(|()| f.flush()).map_err(|e| format!("Falha ao gravar: {e}"))
 }
 
+/// Exporta para PDF pelo Word, Excel ou PowerPoint via COM. Erro vazio = Office não instalado (tenta o LibreOffice).
+fn ms_office_to_pdf(src: &Path, out: &Path) -> Result<(), String> {
+    let ext = ext_of(src);
+    // caminhos vão por variável de ambiente, nunca dentro do texto do script
+    let script = if SHEET_IN.contains(&ext.as_str()) {
+        "$a=New-Object -ComObject Excel.Application; $a.DisplayAlerts=$false; try { $d=$a.Workbooks.Open($env:JSRC, 0, $true); $d.ExportAsFixedFormat(0, $env:JOUT); $d.Close($false) } finally { $a.Quit() }"
+    } else if ["pptx", "ppt", "odp"].contains(&ext.as_str()) {
+        "$a=New-Object -ComObject PowerPoint.Application; try { $d=$a.Presentations.Open($env:JSRC, -1, 0, 0); $d.SaveAs($env:JOUT, 32); $d.Close() } finally { $a.Quit() }"
+    } else {
+        "$a=New-Object -ComObject Word.Application; $a.Visible=$false; $a.DisplayAlerts=0; try { $d=$a.Documents.Open($env:JSRC, $false, $true); $d.ExportAsFixedFormat($env:JOUT, 17); $d.Close(0) } finally { $a.Quit() }"
+    };
+    let o = Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script])
+        .env("JSRC", src)
+        .env("JOUT", out)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|_| String::new())?;
+    if o.status.success() && out.exists() {
+        return Ok(());
+    }
+    let err = String::from_utf8_lossy(&o.stderr);
+    // 80040154 = classe COM não registrada: Office não instalado
+    if err.contains("80040154") {
+        return Err(String::new());
+    }
+    Err(format!("O Office não conseguiu gerar o PDF: {}", err.lines().find(|l| !l.trim().is_empty()).unwrap_or("erro desconhecido").trim()))
+}
+
 fn office_to_pdf(src: &Path, out: &Path) -> Result<(), String> {
     let exe = find_tool(
         "soffice.exe",
         &[r"C:\Program Files\LibreOffice\program\soffice.exe", r"C:\Program Files (x86)\LibreOffice\program\soffice.exe"],
     )
-    .ok_or("Para converter documentos em PDF, instale o LibreOffice.")?;
+    .ok_or("Para converter documentos em PDF, instale o Microsoft Office ou o LibreOffice.")?;
     let tmp = std::env::temp_dir().join(format!("jupter-pdf-{}-{}", std::process::id(), out.file_name().unwrap().to_string_lossy()));
     std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
     let r = Command::new(exe)
@@ -425,6 +455,13 @@ mod tests {
         assert!(image::open(dir.join("teste.jpg")).is_ok());
         assert!(std::fs::read(dir.join("teste.pdf")).unwrap().starts_with(b"%PDF-1.4"));
         assert!(convert_one(&src, "mp4", &no, &|_| {}).is_err());
+        // sem Office nem LibreOffice nesta máquina: mensagem clara, sem PDF pela metade
+        let doc = dir.join("nota.txt");
+        std::fs::write(&doc, "oi").unwrap();
+        match convert_one(&doc, "pdf", &no, &|_| {}) {
+            Ok(out) => assert!(out.exists()),
+            Err(e) => assert!(e.contains("Office") || e.contains("LibreOffice"), "{e}"),
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

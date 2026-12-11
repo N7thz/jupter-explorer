@@ -16,6 +16,8 @@ const FRESH_MS = 2600; // igual à animação .row.new
 /** Lista a pasta, observa mudanças nela e destaca o que aparece enquanto está aberta. */
 export function useFolder(path: string) {
   const [items, setItems] = useState<Item[]>([]);
+  /** pasta dos itens na tela (durante o carregamento ainda é a anterior): chave do fade da lista */
+  const [shown, setShown] = useState(path);
   const [error, setError] = useState<FolderError | null>(null);
   const [loading, setLoading] = useState(true);
   const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
@@ -38,6 +40,7 @@ export function useFolder(path: string) {
         }
         known.current = new Set(next.map((it) => it.path));
         setItems(next);
+        setShown(path);
         setError(null);
       })
       .catch((e) => {
@@ -63,5 +66,5 @@ export function useFolder(path: string) {
     return () => { offs.forEach((p) => p.then((off) => off())); unwatchDir().catch(() => {}); };
   }, [path, read]);
 
-  return { path, items, error, loading, fresh, reload: () => read(false) };
+  return { path, shown, items, error, loading, fresh, reload: () => read(false) };
 }

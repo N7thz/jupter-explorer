@@ -53,15 +53,24 @@ function Picture({ item, onMeta }: Props) {
     return <Thumb path={item.path} mtime={item.mtime} size={512} className="pv-fit"
       fallback={<Failed item={item} what="Não deu para mostrar: formato sem suporte ou arquivo quebrado." />} />;
   }
-  return <img className="pv-fit" src={assetUrl(item.path)} alt={item.name} onError={() => setFailed(true)}
-    onLoad={(e) => onMeta({ dims: `${e.currentTarget.naturalWidth} × ${e.currentTarget.naturalHeight}` })} />;
+  return <Wait item={item} load={() => assetUrl(item.path)}>{(src) => (
+    <img className="pv-fit" src={src} alt={item.name} onError={() => setFailed(true)}
+      onLoad={(e) => {
+        e.currentTarget.dataset.loaded = ""; // aparece com fade só depois de decodificada
+        onMeta({ dims: `${e.currentTarget.naturalWidth} × ${e.currentTarget.naturalHeight}` });
+      }} />
+  )}</Wait>;
 }
 
-function Player({ item, onMeta }: Props) {
+function Player(p: Props) {
+  return <Wait item={p.item} load={() => assetUrl(p.item.path)}>{(src) => <Play {...p} src={src} />}</Wait>;
+}
+
+function Play({ item, onMeta, src }: Props & { src: string }) {
   const [failed, setFailed] = useState(false);
   if (failed) return <Failed item={item} what="O app não toca este formato. Use “Abrir com…”." />;
   const props = {
-    src: assetUrl(item.path), controls: true, preload: "metadata", "aria-label": item.name, onError: () => setFailed(true),
+    src, controls: true, preload: "metadata", "aria-label": item.name, onError: () => setFailed(true),
   } as const;
   if (item.kind === "audio") {
     return (
@@ -84,7 +93,7 @@ function Pdf({ item }: { item: Item }) {
   const load = async () => {
     const head = new TextDecoder("latin1").decode(await readHead(item.path, 1024));
     if (!head.includes("%PDF")) throw "Este PDF está quebrado ou não é um PDF.";
-    return assetUrl(item.path);
+    return await assetUrl(item.path);
   };
   return <Wait item={item} load={load}>{(src) => <iframe className="pv-pdf" src={`${src}#navpanes=0&view=FitH`} title={item.name} />}</Wait>;
 }

@@ -391,3 +391,13 @@ mod tests {
         assert_eq!(out.len(), 8 + 32 * 32 * 4);
     }
 }
+
+/// Libera um arquivo no asset protocol (o escopo começa vazio): só o que a prévia vai mostrar.
+#[tauri::command]
+pub fn allow_asset(app: tauri::AppHandle, path: String) -> Result<(), String> {
+    use tauri::Manager;
+    if !Path::new(&path).is_file() {
+        return Err("O arquivo não existe mais.".into());
+    }
+    app.asset_protocol_scope().allow_file(&path).map_err(|e| format!("Não foi possível liberar a prévia: {e}"))
+}

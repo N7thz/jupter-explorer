@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Tabs, TabsList, TabsTab } from "@ui-sdk/react/tabs";
+import { Tabs, TabsIndicator, TabsList, TabsTab } from "@ui-sdk/react/tabs";
 import { Copy, HardDrive, Minus, Plus, Square, X } from "lucide-react";
 import { crumbsOf, nameOf } from "./shell/folder";
 import { KindIcon } from "./shell/icons";
@@ -16,8 +16,17 @@ type Props = {
   onNew: () => void;
 };
 
-export function TitleBar({ tabs, onActivate, onClose, onNew }: Props) {
+const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+export function TitleBar({ tabs, onActivate, onClose: closeNow, onNew }: Props) {
   const [maximized, setMaximized] = useState(false);
+  const [closing, setClosing] = useState<string[]>([]);
+  // a aba encolhe antes de sumir; com "reduzir animações" fecha na hora
+  const onClose = (id: string) => {
+    if (reduced()) return closeNow(id);
+    setClosing((c) => [...c, id]);
+    setTimeout(() => { setClosing((c) => c.filter((x) => x !== id)); closeNow(id); }, 140);
+  };
 
   useEffect(() => {
     win.isMaximized().then(setMaximized);
@@ -33,7 +42,7 @@ export function TitleBar({ tabs, onActivate, onClose, onNew }: Props) {
             const p = pathOf(t);
             const isRoot = crumbsOf(p).length === 1;
             return (
-              <TabsTab key={t.id} value={t.id} className="tab" title={p}
+              <TabsTab key={t.id} value={t.id} className={`tab${closing.includes(t.id) ? " closing" : ""}`} title={p}
                 onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); onClose(t.id); } }}>
                 {isRoot ? <HardDrive size={16} {...I} /> : <KindIcon kind="folder" />}
                 <span>{nameOf(p)}</span>
@@ -45,6 +54,7 @@ export function TitleBar({ tabs, onActivate, onClose, onNew }: Props) {
               </TabsTab>
             );
           })}
+          <TabsIndicator className="tab-ink" />
         </TabsList>
       </Tabs>
       <button className="newtab" aria-label="Nova aba (Ctrl+T)" onClick={onNew}><Plus size={16} {...I} /></button>

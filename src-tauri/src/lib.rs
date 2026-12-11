@@ -1,4 +1,5 @@
 mod convert;
+mod dragout;
 mod drives;
 mod fs;
 mod preview;
@@ -21,6 +22,8 @@ pub fn run() {
             drives::list_drives,
             drives::known_folders,
             drives::open_path,
+            drives::show_properties,
+            dragout::drag_out,
             watch::watch_dir,
             watch::unwatch_dir,
             convert::convert_targets,
@@ -36,7 +39,8 @@ pub fn run() {
             preview::list_archive,
             preview::read_sheet,
             preview::thumbnail,
-            preview::open_with
+            preview::open_with,
+            preview::allow_asset
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

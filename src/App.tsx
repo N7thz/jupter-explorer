@@ -76,6 +76,8 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
   const paths = useMemo(() => items.map((it) => it.path), [items]);
   const [sel, setSel] = useState<Selection>(emptySelection);
   const [searching, setSearching] = useState(false);
+  const [previewOn, setPreviewOn] = useState(() => load<boolean>("preview", true));
+  useEffect(() => save("preview", previewOn), [previewOn]);
   const want = useRef<string | null>(null); // item a selecionar quando a pasta carregar (ex.: arquivo recente)
 
   const upd = (f: (s: T.TabsState) => T.TabsState) => setTabs((s) => (s ? f(s) : s));
@@ -149,6 +151,7 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
       else if (e.altKey && k === "arrowright") nav.forward();
       else if (e.altKey && k === "arrowup") nav.up();
       else if (k === "f5") folder.reload();
+      else if (e.ctrlKey && k === "p") setPreviewOn((v) => !v); // Ctrl+P também tira a impressão do WebView
       else return;
       e.preventDefault();
     };
@@ -168,9 +171,10 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
   const marked = items.filter((it) => sel.marked.has(it.path));
   const cursorItem = items.find((it) => it.path === sel.cursor);
   const isPinned = (p: string) => pinned.some((x) => same(x, p));
+  const togglePin = (p: string) => setPinned((x) => (isPinned(p) ? (x ?? []).filter((y) => !same(y, p)) : [...(x ?? []), p]));
 
   return (
-    <div className="app">
+    <div className={`app${previewOn ? "" : " nopv"}`}>
       <Sidebar current={path} known={known} pinned={pinned} recent={recent} drives={drives}
         onGo={nav.go}
         onRecent={reveal}
@@ -182,12 +186,14 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
         onNew={() => upd((s) => T.open(s, home))} />
       <Main folder={folder} nav={nav} unplugged={unplugged} items={items} total={sorted.length} sort={sort} onSort={setSort}
         sel={sel} onPick={onPick} onSelectAll={() => setSel((s) => selectAll(s, paths))}
-        query={query} onQuery={setQuery} errors={conv.errors} />
-      <Preview item={marked.length > 1 ? undefined : cursorItem} many={marked.length > 1 ? marked : undefined}
+        query={query} onQuery={setQuery} errors={conv.errors}
+        previewOn={previewOn} onTogglePreview={() => setPreviewOn((v) => !v)}
+        actions={{ isPinned, togglePin, convert: conv.start, converting: conv.busy }} />
+      {previewOn && <Preview item={marked.length > 1 ? undefined : cursorItem} many={marked.length > 1 ? marked : undefined}
         onOpen={(it: Item) => (it.isDir ? nav.go : openFile)(it.path)}
         pinned={!!cursorItem && isPinned(cursorItem.path)}
-        onTogglePin={(p) => setPinned((x) => (isPinned(p) ? (x ?? []).filter((y) => !same(y, p)) : [...(x ?? []), p]))}
-        onConvert={conv.start} converting={conv.busy} />
+        onTogglePin={togglePin}
+        onConvert={conv.start} converting={conv.busy} />}
       <Search open={searching} onOpenChange={setSearching} recent={recent}
         onOpen={(h) => (h.isDir ? nav.go : openFile)(h.path)}
         onReveal={(h) => reveal(h.path)} />

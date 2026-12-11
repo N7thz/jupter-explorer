@@ -51,6 +51,25 @@ export function Search({ open, onOpenChange, recent, onOpen, onReveal }: Props) 
   const [installing, setInstalling] = useState(false);
   const seq = useRef(0);
   const [active, setActive] = useState<string | null>(null);
+  const hl = useRef<HTMLSpanElement>(null);
+  // um fundo só, que desliza até o resultado destacado; observa o atributo porque o primeiro destaque vem sem re-render
+  useEffect(() => {
+    const el = hl.current;
+    const list = el?.parentElement;
+    if (!el || !list) return;
+    const place = () => {
+      const hit = list.querySelector<HTMLElement>(".hit[data-highlighted]");
+      if (!hit) { el.style.opacity = "0"; return; }
+      el.style.transition = el.style.opacity === "1" ? "" : "none"; // aparece no lugar, sem vir deslizando do topo
+      el.style.transform = `translateY(${hit.offsetTop}px)`;
+      el.style.height = `${hit.offsetHeight}px`;
+      el.style.opacity = "1";
+    };
+    place();
+    const mo = new MutationObserver(place);
+    mo.observe(list, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-highlighted"] });
+    return () => mo.disconnect();
+  });
 
   // estado do índice: lido ao abrir e atualizado pelo evento enquanto o painel está aberto
   useEffect(() => {
@@ -108,7 +127,7 @@ export function Search({ open, onOpenChange, recent, onOpen, onReveal }: Props) 
           <div className="q">
             <SearchIcon className="i" size={18} strokeWidth={1.75} aria-hidden />
             <CommandInput id="search-q" placeholder="Buscar arquivos e pastas em todos os discos" spellCheck={false} aria-label="Buscar" />
-            {q && res && <span className="time">{formatCount(res.total)} {res.total === 1 ? "resultado" : "resultados"} · {res.ms} ms</span>}
+            {q && res && <span className="time">{formatCount(res.total)} {res.total === 1 ? "resultado" : "resultados"} · {res.ms < 10 ? res.ms.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) : formatCount(Math.round(res.ms))} ms</span>}
           </div>
           <div className="fbar" role="group" aria-label="Tipo">
             {FILTERS.map((f, i) => (
@@ -130,10 +149,11 @@ export function Search({ open, onOpenChange, recent, onOpen, onReveal }: Props) 
               <>
                 <div className="grp">{q ? "Arquivos e pastas" : "Recentes"}</div>
                 <CommandList className="hits">
+                  <span ref={hl} className="hl" aria-hidden />
                   {hits.map((h) => {
                     const ext = h.isDir ? "" : extOf(h.name);
                     return (
-                      <CommandItem key={h.path} value={h.path} className="hit">
+                      <CommandItem key={h.path} value={h.path} className="hit" title={`${h.path}\nAlt+Enter: mostrar no Explorer · Ctrl+Shift+C: copiar caminho`}>
                         <KindIcon kind={kindOf(h.isDir, ext)} />
                         <span className="nm"><Marked name={h.name} terms={terms} /></span>
                         <span className="p">{parentOf(h.path) ?? h.path}</span>
@@ -152,8 +172,6 @@ export function Search({ open, onOpenChange, recent, onOpen, onReveal }: Props) 
           <span><span className="kbd">↑↓</span>navegar</span>
           <span><span className="kbd">Enter</span>abrir</span>
           <span><span className="kbd">Ctrl Enter</span>mostrar na pasta</span>
-          <span><span className="kbd">Alt Enter</span>no Explorer</span>
-          <span><span className="kbd">Ctrl Shift C</span>copiar caminho</span>
           <span className="r">
             {status?.service === "not-installed" || status?.service === "stopped" ? (
               <button className="svc" disabled={installing} onClick={() => {
@@ -164,7 +182,7 @@ export function Search({ open, onOpenChange, recent, onOpen, onReveal }: Props) 
             {indexing.length ? (
               <><i className="dot busy" />Indexando {indexing.map((d) => d.root.slice(0, 2)).join(", ")}{indexing[0].progress != null ? ` · ${Math.round(indexing[0].progress * 100)}%` : ""}</>
             ) : status ? (
-              <><i className="dot" />Índice {status.service === "running" ? "NTFS" : "local"} · {formatCount(entries)} itens</>
+              <span className="idx" title={`Índice ${status.service === "running" ? "NTFS (serviço)" : "local (varredura)"}`}><i className="dot" />{formatCount(entries)} itens</span>
             ) : null}
           </span>
         </div>

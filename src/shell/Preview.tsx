@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AppWindow, Copy, ExternalLink, Pin, PinOff, RefreshCw } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { convertTargets } from "../api/convert";
@@ -23,10 +23,10 @@ type Props = {
   converting: boolean;
 };
 
-const LABEL: Record<string, string> = { webp: "WebP", webm: "WebM" };
+export const LABEL: Record<string, string> = { webp: "WebP", webm: "WebM" };
 
 /** Formatos comuns a todos os arquivos (vazio se algum não converte). */
-function useTargets(files: Item[]) {
+export function useTargets(files: Item[]) {
   const [targets, setTargets] = useState<string[]>([]);
   const exts = [...new Set(files.map((f) => f.ext))].sort().join(" ");
   useEffect(() => {
@@ -56,6 +56,13 @@ function Conv({ files, onConvert, converting }: { files: Item[]; onConvert: Prop
 
 export function Preview({ item, many, ...rest }: Props) {
   const { onConvert, converting } = rest;
+  // segurando a seta, as trocas chegam a cada poucos ms: aí troca direto, sem fade piscando
+  const last = useRef({ key: "", at: 0, fast: false });
+  const key = item ? `${item.path}|${item.mtime}|${item.size}` : "";
+  if (key !== last.current.key) {
+    const now = performance.now();
+    last.current = { key, at: now, fast: now - last.current.at < 80 };
+  }
   if (many) {
     const files = many.filter((it) => !it.isDir);
     const size = files.reduce((s, it) => s + it.size, 0);
@@ -83,10 +90,10 @@ export function Preview({ item, many, ...rest }: Props) {
     return <aside className="preview" aria-label="Prévia"><div className="pv-hint">A prévia aparece quando você selecionar um arquivo.</div></aside>;
   }
   // mudou o arquivo (ou o conteúdo dele): remonta e carrega de novo
-  return <Single key={`${item.path}|${item.mtime}|${item.size}`} item={item} {...rest} />;
+  return <Single key={key} item={item} fast={last.current.fast} {...rest} />;
 }
 
-function Single({ item, onOpen, pinned, onTogglePin, onConvert, converting }: Omit<Props, "item" | "many"> & { item: Item }) {
+function Single({ item, onOpen, pinned, onTogglePin, onConvert, converting, fast }: Omit<Props, "item" | "many"> & { item: Item; fast: boolean }) {
   const [info, setInfo] = useState<FileInfo | null>(null);
   const [media, setMedia] = useState<MediaMeta>({});
   const [failure, setFailure] = useState("");
@@ -94,7 +101,7 @@ function Single({ item, onOpen, pinned, onTogglePin, onConvert, converting }: Om
 
   const where = crumbsOf(item.path).slice(-2, -1)[0]?.[1] ?? item.path;
   return (
-    <aside className="preview" aria-label="Prévia">
+    <aside className={`preview${fast ? "" : " pv-in"}`} aria-label="Prévia">
       <div className={`pv-media${!item.isDir && TALL.includes(item.kind) ? " tall" : ""}`}>
         <Media item={item} onMeta={setMedia} />
       </div>

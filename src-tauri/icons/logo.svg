@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Fonte do ícone: o planeta da marca (gradiente roxo → ciano do tokens.css). Gerar: bunx tauri icon src-tauri/icons/logo.svg -->
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7C3AED"/>
+      <stop offset="1" stop-color="#06B6D4"/>
+    </linearGradient>
+    <clipPath id="c"><circle cx="256" cy="256" r="200"/></clipPath>
+  </defs>
+  <circle cx="256" cy="256" r="200" fill="url(#g)"/>
+  <g clip-path="url(#c)" fill="#fff">
+    <!-- faixas de Júpiter -->
+    <path d="M40 196 C 140 176, 372 216, 472 192 L472 214 C 372 238, 140 198, 40 218 Z" opacity=".22"/>
+    <path d="M40 268 C 150 250, 362 290, 472 264 L472 300 C 362 326, 150 286, 40 304 Z" opacity=".16"/>
+    <path d="M40 350 C 150 336, 362 366, 472 344 L472 360 C 362 382, 150 352, 40 366 Z" opacity=".2"/>
+    <ellipse cx="318" cy="292" rx="34" ry="18" fill="#fff" opacity=".28"/>
+  </g>
+  <path d="M456 256a200 200 0 0 1-200 200 200 200 0 0 1-141-58 200 200 0 0 0 283-283 199 199 0 0 1 58 141z" fill="#000" opacity=".18"/>
+</svg>

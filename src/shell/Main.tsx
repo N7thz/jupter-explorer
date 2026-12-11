@@ -1,11 +1,15 @@
-import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createVirtualizer } from "@ui-sdk/core";
-import { AlertCircle, AlertTriangle, ArrowUp, FolderX, Lock, Unplug, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, LayoutGrid, List, PanelRight, Search, SearchX, X } from "lucide-react";
+import { AlertCircle, AlertTriangle, ArrowDownUp, Check, ArrowUp, FolderX, Lock, Unplug, ChevronLeft, ChevronRight, ChevronUp, LayoutGrid, List, PanelRight, Rows3, Rows4, Search, SearchX, X } from "lucide-react";
+import { Menu, MenuCheckboxItem, MenuContent, MenuContextTrigger, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger } from "@ui-sdk/react/menu";
+import { dragOut } from "../api/system";
 import { crumbsOf, type Item, type Sort, type SortCol } from "./folder";
 import { extOf, formatCount, formatSize, splitName } from "./format";
 import { KIND_LABEL, KindIcon } from "./icons";
+import { ItemMenu, type MenuActions } from "./ItemMenu";
 import { Thumb } from "./preview/Thumb";
 import type { Mods, Selection } from "./selection";
+import { load, save } from "./store";
 import type { useFolder } from "./useFolder";
 
 export type Nav = {
@@ -17,7 +21,12 @@ export type Nav = {
 };
 
 const I = { size: 16, strokeWidth: 1.5, "aria-hidden": true } as const;
-const ROW = 32; // --row-h
+/** altura da linha (--row-h): confortável ou compacta */
+const ROW = { comfortable: 32, compact: 24 } as const;
+type Density = keyof typeof ROW;
+type View = "list" | "grid";
+/** bloco da grade: largura mínima e altura fixa (miniatura + 2 linhas de nome) */
+const TILE_W = 120, TILE_H = 148;
 const COLS: [SortCol, string][] = [["name", "Nome"], ["modified", "Modificado"], ["kind", "Tipo"], ["size", "Tamanho"]];
 
 export const kindText = (it: Item) =>
@@ -44,29 +53,49 @@ type Props = {
   onQuery: (q: string) => void;
   /** erro da última conversão, por caminho: aparece na linha do arquivo */
   errors: Map<string, string>;
+  previewOn: boolean;
+  onTogglePreview: () => void;
+  /** ações do menu de contexto que dependem do app (fixar, converter) */
+  actions: Pick<MenuActions, "isPinned" | "togglePin" | "convert" | "converting">;
 };
 
-export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, onPick, onSelectAll, query, onQuery, errors }: Props) {
+export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, onPick, onSelectAll, query, onQuery, errors, previewOn, onTogglePreview, actions }: Props) {
   const { path, error, loading, fresh } = folder;
   const scroller = useRef<HTMLDivElement>(null);
   const filter = useRef<HTMLInputElement>(null);
   const cursor = Math.max(0, items.findIndex((it) => it.path === sel.cursor));
-  const live = useRef({ items, cursor });
-  live.current = { items, cursor };
+  const [density, setDensity] = useState<Density>(() => load<Density>("density", "comfortable"));
+  useEffect(() => save("density", density), [density]);
+  const [view, setView] = useState<View>(() => load<View>("view", "list"));
+  useEffect(() => save("view", view), [view]);
+  const grid = view === "grid";
+  // a grade precisa da largura para saber quantos blocos cabem por linha
+  const [width, setWidth] = useState(800);
+  useEffect(() => {
+    const el = scroller.current!;
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const perRow = grid ? Math.max(1, Math.floor((width - 16) / TILE_W)) : 1;
+  const rowH = grid ? TILE_H : ROW[density] ?? ROW.comfortable;
+  const live = useRef({ items, cursor, perRow });
+  live.current = { items, cursor, perRow };
 
   // só as linhas visíveis vão para o DOM; o virtualizador lê os dados atuais pelo ref
   const virtual = useMemo(() => createVirtualizer({
-    count: () => live.current.items.length,
-    estimate: () => ROW,
-    key: (i) => live.current.items[i]?.path ?? String(i),
-    overscan: 10,
+    // na grade, cada "linha" virtual é uma fileira de blocos
+    count: () => Math.ceil(live.current.items.length / live.current.perRow),
+    estimate: () => rowH,
+    key: (i) => live.current.items[i * live.current.perRow]?.path ?? String(i),
+    overscan: grid ? 3 : 10,
     scrollMargin: 4,
-    keep: () => [live.current.cursor],
-  }), []);
+    keep: () => [Math.floor(live.current.cursor / live.current.perRow)],
+  }), [rowH, perRow, grid]); // trocar densidade, vista ou largura recria o virtualizador
   useEffect(() => virtual.connect(scroller.current!), [virtual]);
   useEffect(() => virtual.refresh(), [virtual, items, cursor]);
   const rows = useSyncExternalStore(virtual.subscribe, virtual.items);
-  useEffect(() => { if (items.length) virtual.scrollToIndex(cursor, { align: "auto" }); }, [virtual, items, cursor]);
+  useEffect(() => { if (items.length) virtual.scrollToIndex(Math.floor(cursor / perRow), { align: "auto" }); }, [virtual, items, cursor, perRow]);
 
   // Ctrl+F leva ao filtro de qualquer lugar da janela
   useEffect(() => {
@@ -78,11 +107,14 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
   }, []);
 
   const open = (it: Item | undefined) => { if (it) (it.isDir ? nav.go : nav.openFile)(it.path); };
-  const page = Math.max(1, Math.floor((scroller.current?.clientHeight ?? 480) / ROW) - 1);
+  const page = Math.max(1, Math.floor((scroller.current?.clientHeight ?? 480) / rowH) - 1) * perRow;
 
   const onKey = (e: React.KeyboardEvent) => {
     const k = e.key;
-    const to = { ArrowDown: cursor + 1, ArrowUp: cursor - 1, PageDown: cursor + page, PageUp: cursor - page, Home: 0, End: items.length - 1 }[k];
+    if (k === "ContextMenu" || (k === "F10" && e.shiftKey)) { setCtx(items[cursor] ? [items[cursor].path] : []); return; } // o menu abre sozinho
+    // na grade ←→ andam um bloco e ↑↓ uma fileira
+    const side = grid ? { ArrowRight: cursor + 1, ArrowLeft: cursor - 1 } : {};
+    const to = ({ ...side, ArrowDown: cursor + perRow, ArrowUp: cursor - perRow, PageDown: cursor + page, PageUp: cursor - page, Home: 0, End: items.length - 1 } as Record<string, number>)[k];
     if (to !== undefined && items.length) {
       const it = items[Math.max(0, Math.min(items.length - 1, to))];
       // Shift estende; Ctrl só move o cursor (Ctrl+Espaço marca), como no Explorer
@@ -103,11 +135,40 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
     e.preventDefault();
   };
 
+  // menu de contexto: os itens clicados (a seleção, se o clique foi nela) ou a pasta (área vazia)
+  const [ctx, setCtx] = useState<string[]>([]);
+  const [note, setNote] = useState<string | null>(null);
+  useEffect(() => { if (!note) return; const t = setTimeout(() => setNote(null), 6000); return () => clearTimeout(t); }, [note]);
+  const onContextMenu = (e: React.MouseEvent) => {
+    const p = (e.target as HTMLElement).closest<HTMLElement>("[data-path]")?.dataset.path;
+    if (!p) { setCtx([]); return; }
+    if (!sel.marked.has(p)) onPick(p);
+    setCtx(sel.marked.has(p) ? [...sel.marked] : [p]);
+  };
+  const ctxItems = items.filter((it) => ctx.includes(it.path));
+  const menu: MenuActions = { ...actions, open, openInNewTab: nav.openInNewTab, reload: folder.reload, view, setView, fail: setNote };
+
+  // arrastar para fora: passou de 6 px com o botão apertado, o Windows assume o arrasto
+  const press = useRef<{ x: number; y: number; path: string } | null>(null);
+  const onDragMove = (e: React.MouseEvent) => {
+    const p = press.current;
+    if (!p || e.buttons !== 1 || Math.hypot(e.clientX - p.x, e.clientY - p.y) < 6) return;
+    press.current = null;
+    dragOut(sel.marked.has(p.path) ? [...sel.marked] : [p.path]).catch((err) => setNote(String(err)));
+  };
+  const itemEvents = (it: Item) => ({
+    "data-path": it.path,
+    onMouseDown: (e: React.MouseEvent) => { if (e.shiftKey) e.preventDefault(); /* evita selecionar texto */ if (e.button === 0) press.current = { x: e.clientX, y: e.clientY, path: it.path }; },
+    onClick: (e: React.MouseEvent) => onPick(it.path, { shift: e.shiftKey, ctrl: e.ctrlKey }),
+    onAuxClick: (e: React.MouseEvent) => { if (e.button === 1 && it.isDir) nav.openInNewTab(it.path); },
+    onDoubleClick: () => open(it),
+  });
+
   const marked = items.filter((it) => sel.marked.has(it.path));
   const markedSize = marked.reduce((s, it) => s + (it.isDir ? 0 : it.size), 0);
 
   return (
-    <main className="main">
+    <main className="main" style={{ "--row-h": `${rowH}px` } as React.CSSProperties}>
       <div className="toolbar">
         <button className="ib" aria-label="Voltar" disabled={!nav.canBack} onClick={nav.back}><ChevronLeft {...I} /></button>
         <button className="ib" aria-label="Avançar" disabled={!nav.canForward} onClick={nav.forward}><ChevronRight {...I} /></button>
@@ -116,7 +177,7 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
           {crumbsOf(path).map(([name, to], i) => (
             <span key={to} className="crumb">
               {i > 0 && <span className="sep"><ChevronRight size={12} strokeWidth={1.5} aria-hidden /></span>}
-              <button onClick={() => nav.go(to)} onAuxClick={(e) => { if (e.button === 1) nav.openInNewTab(to); }}>{name}</button>
+              <button title={name} onClick={() => nav.go(to)} onAuxClick={(e) => { if (e.button === 1) nav.openInNewTab(to); }}>{name}</button>
             </span>
           ))}
         </nav>
@@ -126,13 +187,31 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
             placeholder="Filtrar nesta pasta" aria-label="Filtrar nesta pasta" spellCheck={false} />
           {query && <button className="clear" aria-label="Limpar filtro" onClick={() => { onQuery(""); filter.current?.focus(); }}><X size={14} strokeWidth={1.5} aria-hidden /></button>}
         </label>
-        <button className="ib on" aria-label="Lista"><List {...I} /></button>
-        <button className="ib" aria-label="Grade"><LayoutGrid {...I} /></button>
+        <button className={`ib${grid ? "" : " on"}`} aria-label="Lista" title="Lista" aria-pressed={!grid} onClick={() => setView("list")}><List {...I} /></button>
+        <button className={`ib${grid ? " on" : ""}`} aria-label="Grade" title="Grade" aria-pressed={grid} onClick={() => setView("grid")}><LayoutGrid {...I} /></button>
+        {grid ? (
+          // sem cabeçalho de colunas na grade: a ordem fica neste menu
+          <Menu>
+            <MenuTrigger className="ib" aria-label="Ordenar por" title="Ordenar por"><ArrowDownUp {...I} /></MenuTrigger>
+            <MenuContent className="menu" align="end">
+              <MenuRadioGroup value={sort.col} onValueChange={(col) => onSort({ col: col as SortCol, desc: col === "modified" || col === "size" })}>
+                {COLS.map(([col, label]) => <MenuRadioItem key={col} value={col} className="mi"><MenuItemIndicator className="mind" keepMounted>{sort.col === col && <Check size={14} strokeWidth={2} />}</MenuItemIndicator>{label}</MenuRadioItem>)}
+              </MenuRadioGroup>
+              <MenuSeparator className="msep" />
+              <MenuCheckboxItem value="desc" className="mi" checked={sort.desc} onCheckedChange={(desc) => onSort({ ...sort, desc })}><MenuItemIndicator className="mind" keepMounted>{sort.desc && <Check size={14} strokeWidth={2} />}</MenuItemIndicator>Ordem decrescente</MenuCheckboxItem>
+            </MenuContent>
+          </Menu>
+        ) : (
+          <button className="ib" aria-label={density === "compact" ? "Linhas confortáveis" : "Linhas compactas"} title={density === "compact" ? "Linhas confortáveis" : "Linhas compactas"}
+            onClick={() => setDensity((d) => (d === "compact" ? "comfortable" : "compact"))}>
+            {density === "compact" ? <Rows3 {...I} /> : <Rows4 {...I} />}
+          </button>
+        )}
         <span className="vsep" />
-        <button className="ib on" aria-label="Painel de prévia"><PanelRight {...I} /></button>
+        <button className={`ib${previewOn ? " on" : ""}`} aria-label="Painel de prévia" title={previewOn ? "Esconder a prévia (Ctrl+P)" : "Mostrar a prévia (Ctrl+P)"} aria-pressed={previewOn} onClick={onTogglePreview}><PanelRight {...I} /></button>
       </div>
 
-      <div className="cols" role="row">
+      {!grid && <div className="cols" role="row">
         {COLS.map(([col, label]) => {
           const on = sort.col === col;
           return (
@@ -140,14 +219,17 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
               aria-sort={on ? (sort.desc ? "descending" : "ascending") : "none"}
               onClick={() => onSort({ col, desc: on ? !sort.desc : col === "modified" || col === "size" })}>
               {label}
-              {on && (sort.desc ? <ChevronDown size={12} strokeWidth={1.5} aria-hidden /> : <ChevronUp size={12} strokeWidth={1.5} aria-hidden />)}
+              {on && <ChevronUp className={`arrow${sort.desc ? " desc" : ""}`} size={12} strokeWidth={1.5} aria-hidden />}
             </button>
           );
         })}
-      </div>
+      </div>}
 
-      <div className="list" ref={scroller} tabIndex={0} role="listbox" aria-label="Arquivos" aria-multiselectable onKeyDown={onKey}
-        aria-activedescendant={items[cursor] ? `row-${cursor}` : undefined}>
+      <Menu>
+      <MenuContextTrigger className="ctx" disabled={!!error} onContextMenuCapture={onContextMenu}>
+      <div className={`list${grid ? " grid" : ""}`} ref={scroller} tabIndex={0} role="listbox" aria-label="Arquivos" aria-multiselectable onKeyDown={onKey}
+        aria-activedescendant={items[cursor] ? `row-${cursor}` : undefined}
+        onMouseMove={onDragMove} onMouseUp={() => { press.current = null; }}>
         {error ? (
           unplugged ? (
             <div className="empty danger">
@@ -187,8 +269,29 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
         ) : !loading && items.length === 0 ? (
           <div className="empty"><div className="badge"><KindIcon kind="folder" size={24} /></div><h3>Esta pasta está vazia</h3></div>
         ) : (
-          <div className="rows" style={{ height: virtual.size() }}>
-            {rows.map(({ index: i, start }) => {
+          <div key={folder.shown} className="rows enter" style={{ height: virtual.size() }}>
+            {grid ? rows.map(({ index: r, start }) => (
+              <div key={r} className="tiles" style={{ transform: `translateY(${start}px)`, gridTemplateColumns: `repeat(${perRow}, minmax(0, 1fr))` }}>
+                {items.slice(r * perRow, r * perRow + perRow).map((it, j) => {
+                  const i = r * perRow + j;
+                  const on = sel.marked.has(it.path);
+                  const err = errors.get(it.path);
+                  return (
+                    <div key={it.path} id={`row-${i}`} className={`tile${on ? " sel" : ""}${i === cursor ? " cur" : ""}${fresh.has(it.path) ? " new" : ""}`} role="option"
+                      aria-selected={on} aria-setsize={items.length} aria-posinset={i + 1} title={err ? `${it.name}\nNão converteu: ${err}` : it.name} {...itemEvents(it)}>
+                      <span className="pic">
+                        {it.kind === "image" || it.kind === "video"
+                          ? <Thumb path={it.path} mtime={it.mtime} size={192} className="gthumb" fallback={<KindIcon kind={it.kind} size={40} />} />
+                          : <KindIcon kind={it.kind} size={40} />}
+                        {err && <span className="gerr"><AlertTriangle size={14} aria-hidden /></span>}
+                        {fresh.has(it.path) && <span className="tag">novo</span>}
+                      </span>
+                      <span className="gn">{it.name}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            )) : rows.map(({ index: i, start }) => {
               const it = items[i];
               if (!it) return null;
               const on = sel.marked.has(it.path);
@@ -196,11 +299,7 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
               return (
                 <div key={it.path} id={`row-${i}`} className={`row${on ? " sel" : ""}${i === cursor ? " cur" : ""}${fresh.has(it.path) ? " new" : ""}${err ? " err" : ""}`} role="option"
                   aria-selected={on} aria-setsize={items.length} aria-posinset={i + 1}
-                  style={{ transform: `translateY(${start}px)` }}
-                  onMouseDown={(e) => { if (e.shiftKey) e.preventDefault(); /* evita selecionar texto */ }}
-                  onClick={(e) => onPick(it.path, { shift: e.shiftKey, ctrl: e.ctrlKey })}
-                  onAuxClick={(e) => { if (e.button === 1 && it.isDir) nav.openInNewTab(it.path); }}
-                  onDoubleClick={() => open(it)}>
+                  style={{ transform: `translateY(${start}px)` }} {...itemEvents(it)}>
                   <span className="n">
                     {it.kind === "image" || it.kind === "video"
                       ? <Thumb path={it.path} mtime={it.mtime} size={40} className="thumb" fallback={<KindIcon kind={it.kind} />} />
@@ -217,11 +316,15 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
           </div>
         )}
       </div>
+      </MenuContextTrigger>
+      <ItemMenu items={ctxItems} folder={path} a={menu} />
+      </Menu>
 
       <div className="status">
         <span>{loading ? "Lendo…" : query ? `${formatCount(items.length)} de ${formatCount(total)} itens` : `${formatCount(total)} itens`}</span>
         {marked.length === 1 && !marked[0].isDir && <span>1 selecionado ({formatSize(markedSize)})</span>}
         {marked.length > 1 && <span>{formatCount(marked.length)} selecionados{markedSize ? ` (${formatSize(markedSize)})` : ""}</span>}
+        {note && <span className="r fail" role="alert" title={note}><AlertTriangle size={12} aria-hidden />{note}</span>}
       </div>
     </main>
   );

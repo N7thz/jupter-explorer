@@ -32,3 +32,9 @@ export const openPath = (path: string) => invoke<void>("open_path", { path });
 /** Pasta pessoal do usuário e subpastas conhecidas. */
 export const knownFolders = () =>
   invoke<{ home: string; downloads: string; desktop: string; documents: string }>("known_folders");
+
+/** Janela de Propriedades do Windows. Rejeita com string pt-BR. */
+export const showProperties = (path: string) => invoke<void>("show_properties", { path });
+
+/** Inicia o arrasto do Windows com estes arquivos (chamar com o botão do mouse ainda apertado). */
+export const dragOut = (paths: string[]) => invoke<void>("drag_out", { paths });

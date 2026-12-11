@@ -18,5 +18,5 @@ export async function thumbnail(path: string, size: number): Promise<ImageData> 
   const [w, h] = new Uint32Array(buf, 0, 2);
   return new ImageData(new Uint8ClampedArray(buf, 8), w, h);
 }
-/** URL do arquivo pelo asset protocol, para <img>, <video>, <audio> e <iframe>. */
-export const assetUrl = (path: string) => convertFileSrc(path);
+/** URL do arquivo pelo asset protocol, para <img>, <video>, <audio> e <iframe>; libera só este arquivo antes. */
+export const assetUrl = (path: string) => invoke<void>("allow_asset", { path }).then(() => convertFileSrc(path));

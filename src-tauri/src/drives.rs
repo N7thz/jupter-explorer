@@ -104,6 +104,27 @@ pub async fn open_path(path: String) -> Result<(), String> {
     .map_err(|e| format!("Falha ao abrir o arquivo: {e}"))?
 }
 
+/// Abre a janela de Propriedades do Windows para o arquivo ou pasta.
+#[tauri::command]
+pub fn show_properties(path: String) -> Result<(), String> {
+    use windows_sys::Win32::UI::Shell::{SEE_MASK_INVOKEIDLIST, SHELLEXECUTEINFOW, ShellExecuteExW};
+    if !std::path::Path::new(&path).exists() {
+        return Err(format!("O item não existe mais: {path}"));
+    }
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let (verb, file) = (wide("properties"), wide(&path));
+    let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
+    info.cbSize = size_of::<SHELLEXECUTEINFOW>() as u32;
+    info.fMask = SEE_MASK_INVOKEIDLIST;
+    info.lpVerb = verb.as_ptr();
+    info.lpFile = file.as_ptr();
+    info.nShow = 1; // SW_SHOWNORMAL
+    if unsafe { ShellExecuteExW(&mut info) } == 0 {
+        return Err(format!("Não foi possível abrir as propriedades: {}", std::io::Error::last_os_error()));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

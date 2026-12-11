@@ -21,12 +21,22 @@
       }
     ],
     "security": {
-      "csp": null,
+      "csp": {
+        "default-src": "'self'",
+        "script-src": "'self'",
+        "style-src": "'self' 'unsafe-inline'",
+        "img-src": "'self' asset: http://asset.localhost blob: data:",
+        "media-src": "'self' asset: http://asset.localhost blob:",
+        "frame-src": "asset: http://asset.localhost",
+        "font-src": "'self' data:",
+        "connect-src": "ipc: http://ipc.localhost",
+        "object-src": "'none'",
+        "base-uri": "'none'"
+      },
+      "devCsp": null,
       "assetProtocol": {
         "enable": true,
-        "scope": [
-          "**"
-        ]
+        "scope": []
       }
     }
   },
@@ -43,7 +53,8 @@
       "icons/icon.ico"
     ],
     "externalBin": [
-      "binaries/jupter-indexer"
+      "binaries/jupter-indexer",
+      "binaries/ffmpeg"
     ],
     "windows": {
       "nsis": {
@@ -53,6 +64,9 @@
           "PortugueseBR"
         ]
       }
+    },
+    "resources": {
+      "binaries/FFMPEG-LICENSE.txt": "FFMPEG-LICENSE.txt"
     }
   }
 }
