@@ -8,6 +8,7 @@ import { virtualOf } from "./saved";
 import { formatCount } from "./format";
 import { applyRule, batchProblem, nameProblem, type Rule } from "./renameRule";
 import { recycleFind, recycleRestore } from "../api/organize";
+import { listDir } from "../api/fs";
 import { type Choice, type Conflict, ConflictDialog, findConflicts } from "./Conflict";
 
 const nameOf = (p: string) => p.split("\\").pop() ?? p;
@@ -21,7 +22,9 @@ type Undo =
   | { kind: "copy"; made: string[] }
   | { kind: "move"; pairs: Moved[] }
   /** colou substituindo: desfaz a cópia/movimento e tira os antigos da Lixeira */
-  | { kind: "replace"; inner?: Undo; ids: string[] };
+  | { kind: "replace"; inner?: Undo; ids: string[] }
+  /** várias etapas (mesclar pastas): desfaz da última para a primeira */
+  | { kind: "group"; list: Undo[] };
 
 type Strip =
   | { state: "running"; id: number; title: string; progress?: OpsProgress; total: number }
@@ -61,50 +64,80 @@ export function useOps(onReveal: (path: string) => void) {
     setStrip({ state: "done", title, sub, undo, errors: s.errors, reveal: s.done[0]?.to || undefined });
   };
 
-  /** false = cancelou na janela de conflito (nada mudou) */
-  const run = async (title: string, paths: string[], dest: string, mode: "copy" | "move"): Promise<boolean> => {
-    const id = (Date.now() % 1e9) | 0;
+  /** Copia/move `paths` para `dest` resolvendo conflitos; "Mesclar" repete isto com o conteúdo da pasta dentro da que já existe.
+   *  Devolve o que dá para desfazer, na ordem em que aconteceu. null = cancelou na primeira janela (nada mudou). */
+  const step = async (id: number, title: string, paths: string[], dest: string, mode: "copy" | "move", top: boolean):
+    Promise<{ undos: Undo[]; s: OpSummary } | null> => {
+    const undos: Undo[] = [];
+    const s: OpSummary = { done: [], errors: [], cancelled: false };
     let trashed: string[] = [];
     let ids: string[] = [];
-    const pre: OpSummary["errors"] = [];
+    let merge: Conflict[] = [];
     try {
       const list = await findConflicts(paths, dest);
       if (list.length) {
         const ch = await new Promise<Map<string, Choice> | null>((done) => setConflict({ list, dest, done }));
         setConflict(null);
-        if (!ch) return false;
+        if (!ch) return top ? null : { undos, s: { ...s, cancelled: true } };
         const replace = list.filter((c) => ch.get(c.src) === "replace");
         if (replace.length) {
           const t = await trashItems(replace.map((c) => c.dst));
           trashed = t.done.map((d) => d.from);
-          pre.push(...t.errors);
+          s.errors.push(...t.errors);
           ids = trashed.length ? await recycleFind(trashed) : [];
         }
-        // pula os escolhidos e os que não deu para tirar do caminho (senão virariam "nome (2)" sem pedir)
-        const keep = new Set(list.filter((c) => ch.get(c.src) === "skip" || (ch.get(c.src) === "replace" && !trashed.includes(c.dst))).map((c) => c.src));
+        merge = list.filter((c) => ch.get(c.src) === "merge");
+        // pula os escolhidos, os mesclados (vão por dentro) e os que não deu para tirar do caminho (senão virariam "nome (2)" sem pedir)
+        const keep = new Set(list.filter((c) => ch.get(c.src) === "skip" || ch.get(c.src) === "merge" || (ch.get(c.src) === "replace" && !trashed.includes(c.dst))).map((c) => c.src));
         paths = paths.filter((p) => !keep.has(p));
-        if (!paths.length) {
-          finish("Nada foi colado", { done: [], errors: pre, cancelled: false }, trashed.length ? { kind: "replace", ids } : undefined, "Todos os itens foram pulados.");
-          return true;
-        }
       }
     } catch (e) {
-      finish("Não deu para conferir o destino", { done: [], errors: [{ path: dest, message: errText(e) }], cancelled: false }, undefined);
+      s.errors.push({ path: dest, message: errText(e) });
+      return { undos, s };
+    }
+    if (paths.length) {
+      setStrip({ state: "running", id, title, total: paths.length });
+      try {
+        const t = await transfer(id, paths, dest, mode);
+        s.done.push(...t.done); s.errors.push(...t.errors); s.cancelled = t.cancelled;
+        if (t.done.length) undos.push(mode === "copy" ? { kind: "copy", made: t.done.map((d) => d.to) } : { kind: "move", pairs: t.done });
+      } catch (e) {
+        s.errors.push({ path: paths[0], message: errText(e) });
+      }
+    }
+    // antigos substituídos voltam da Lixeira depois de desfeita a cópia (a desfeita vai para a Lixeira com o mesmo nome)
+    if (ids.length) undos.unshift({ kind: "replace", inner: undos.pop(), ids });
+    for (const c of merge) {
+      if (s.cancelled) break;
+      let inner: string[];
+      try { inner = (await listDir(c.src)).map((e) => e.path); } catch (e) { s.errors.push({ path: c.src, message: errText(e) }); continue; }
+      const r = await step(id, title, inner, c.dst, mode, false);
+      if (!r) continue;
+      undos.push(...r.undos); s.done.push(...r.s.done); s.errors.push(...r.s.errors); s.cancelled ||= r.s.cancelled;
+      // movendo: a pasta de origem que ficou vazia vai para a Lixeira (Ctrl+Z traz de volta antes de devolver o conteúdo)
+      if (mode === "move" && !r.s.cancelled && !(await listDir(c.src).catch(() => [1])).length) {
+        const t = await trashItems([c.src]).catch(() => null);
+        if (t?.done.length) undos.push({ kind: "trash", paths: [c.src] });
+      }
+    }
+    return { undos, s };
+  };
+
+  /** false = cancelou na janela de conflito (nada mudou) */
+  const run = async (title: string, paths: string[], dest: string, mode: "copy" | "move"): Promise<boolean> => {
+    const id = (Date.now() % 1e9) | 0;
+    const r = await step(id, title, paths, dest, mode, true);
+    if (!r) return false;
+    const { s, undos } = r;
+    const undo: Undo | undefined = undos.length > 1 ? { kind: "group", list: undos } : undos[0];
+    const n = s.done.length;
+    if (!n && !s.cancelled) {
+      finish(s.errors.length ? "Não deu para concluir" : "Nada foi colado", s, undo, s.errors.length ? undefined : "Todos os itens foram pulados.");
       return true;
     }
-    setStrip({ state: "running", id, title, total: paths.length });
-    try {
-      const s = await transfer(id, paths, dest, mode);
-      const n = s.done.length;
-      const verb = mode === "copy" ? ["copiado", "copiados"] : ["movido", "movidos"];
-      const head = s.cancelled ? `${mode === "copy" ? "Cópia" : "Movimento"} cancelado · ${plural(n, verb[0], verb[1])}` : `${plural(n, `item ${verb[0]}`, `itens ${verb[1]}`)} para ${nameOf(dest) || dest}`;
-      const base: Undo | undefined = !n ? undefined : mode === "copy" ? { kind: "copy", made: s.done.map((d) => d.to) } : { kind: "move", pairs: s.done };
-      const undo: Undo | undefined = trashed.length ? { kind: "replace", inner: base, ids } : base;
-      s.errors.unshift(...pre);
-      finish(s.errors.length ? `${head} · ${plural(s.errors.length, "falhou", "falharam")}` : head, s, undo);
-    } catch (e) {
-      finish("Não deu para concluir", { done: [], errors: [...pre, { path: paths[0], message: errText(e) }], cancelled: false }, trashed.length ? { kind: "replace", ids } : undefined);
-    }
+    const verb = mode === "copy" ? ["copiado", "copiados"] : ["movido", "movidos"];
+    const head = s.cancelled ? `${mode === "copy" ? "Cópia" : "Movimento"} cancelado · ${plural(n, verb[0], verb[1])}` : `${plural(n, `item ${verb[0]}`, `itens ${verb[1]}`)} para ${nameOf(dest) || dest}`;
+    finish(s.errors.length ? `${head} · ${plural(s.errors.length, "falhou", "falharam")}` : head, s, undo);
     return true;
   };
 
@@ -144,7 +177,8 @@ export function useOps(onReveal: (path: string) => void) {
   };
 
   const revert = async (u: Undo): Promise<void> => {
-    if (u.kind === "replace") {
+    if (u.kind === "group") { for (const x of [...u.list].reverse()) await revert(x); }
+    else if (u.kind === "replace") {
       if (u.inner) await revert(u.inner);
       await recycleRestore(u.ids); // por id: a cópia desfeita também está na Lixeira com o mesmo nome
     } else if (u.kind === "rename") for (const p of [...u.pairs].reverse()) await renameItem(p.to, nameOf(p.from));
@@ -235,7 +269,7 @@ export function useOps(onReveal: (path: string) => void) {
           {ask?.kind === "rename" && <Rename items={ask.items} onCancel={() => setAsk(null)} onOk={(pairs) => { setAsk(null); doRename(pairs); }} />}
         </DialogContent>
       </Dialog>
-      {conflict && <ConflictDialog list={conflict.list} dest={conflict.dest} onDone={conflict.done} />}
+      {conflict && <ConflictDialog key={conflict.dest} list={conflict.list} dest={conflict.dest} onDone={conflict.done} />}
     </>
   );
 

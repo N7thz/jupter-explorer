@@ -6,8 +6,9 @@ import { formatDate } from "./folder";
 import { formatCount, formatSize } from "./format";
 import "./organize.css";
 
-export type Choice = "replace" | "skip" | "both";
-export type Conflict = { src: string; dst: string; name: string; isDir: boolean; srcSize: number; srcTime: number | null; dstSize: number; dstTime: number | null };
+export type Choice = "replace" | "skip" | "both" | "merge";
+/** `merge`: as duas são pastas, dá para juntar o conteúdo */
+export type Conflict = { src: string; dst: string; name: string; isDir: boolean; merge: boolean; srcSize: number; srcTime: number | null; dstSize: number; dstTime: number | null };
 
 const nameOf = (p: string) => p.split("\\").pop() ?? p;
 const dirOf = (p: string) => p.slice(0, p.lastIndexOf("\\")) || p;
@@ -21,7 +22,9 @@ export async function findConflicts(paths: string[], dest: string): Promise<Conf
     const d = there.get(nameOf(src).toLowerCase());
     if (!d || same(dirOf(src), dest)) continue;
     const s = await fileInfo(src).catch(() => null);
-    out.push({ src, dst: d.path, name: d.name, isDir: d.isDir, srcSize: s?.size ?? 0, srcTime: s?.modified ?? null, dstSize: d.size, dstTime: d.modified });
+    // file_info não diz se é pasta: só pasta se deixa listar
+    const merge = d.isDir && (await listDir(src).then(() => true, () => false));
+    out.push({ src, dst: d.path, name: d.name, isDir: d.isDir, merge, srcSize: s?.size ?? 0, srcTime: s?.modified ?? null, dstSize: d.size, dstTime: d.modified });
   }
   return out;
 }
@@ -32,11 +35,13 @@ export function ConflictDialog({ list, dest, onDone }: { list: Conflict[]; dest:
   const [all, setAll] = useState(false);
   const [picked] = useState(() => new Map<string, Choice>());
   const c = list[i];
-  const left = list.length - i - 1;
   const pick = (ch: Choice) => {
-    for (const x of all ? list.slice(i) : [c]) picked.set(x.src, ch);
-    if (all || !left) onDone(picked); else setI(i + 1);
+    // "Mesclar" em todos vale só para pasta com pasta; os arquivos continuam perguntando
+    for (const x of all ? list.slice(i) : [c]) if (ch !== "merge" || x.merge) picked.set(x.src, ch);
+    const next = list.findIndex((x, k) => k > i && !picked.has(x.src));
+    if (next < 0) onDone(picked); else { setI(next); setAll(false); }
   };
+  const rest = list.filter((x, k) => k > i && !picked.has(x.src)).length;
   const side = (label: string, size: number, time: number | null, newer: boolean) => (
     <div className="cf-side">
       <span className="cf-l">{label}</span>
@@ -54,15 +59,16 @@ export function ConflictDialog({ list, dest, onDone }: { list: Conflict[]; dest:
           {side("O que chega", c.srcSize, c.srcTime, (c.srcTime ?? 0) > (c.dstTime ?? 0))}
           {side("O que já está lá", c.dstSize, c.dstTime, (c.dstTime ?? 0) > (c.srcTime ?? 0))}
         </div>
-        {left > 0 && (
-          <label className="cf-all"><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />Fazer o mesmo nos outros {formatCount(left)} {left === 1 ? "conflito" : "conflitos"}</label>
+        {rest > 0 && (
+          <label className="cf-all"><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />Fazer o mesmo nos outros {formatCount(rest)} {rest === 1 ? "conflito" : "conflitos"}</label>
         )}
-        <p className="ask-b cf-hint">Substituir manda o antigo para a Lixeira; Ctrl+Z traz de volta.</p>
+        <p className="ask-b cf-hint">{c.merge ? "Mesclar junta o conteúdo das duas pastas; arquivos repetidos perguntam de novo. " : ""}Substituir manda o antigo para a Lixeira; Ctrl+Z traz de volta.</p>
         <div className="ask-a">
           <button className="btn ghost" onClick={() => onDone(null)}>Cancelar</button>
           <button className="btn ghost" onClick={() => pick("skip")}>Pular</button>
           <button className="btn ghost" onClick={() => pick("both")}>Manter os dois</button>
-          <button className="btn primary" data-primary onClick={() => pick("replace")}>Substituir</button>
+          {c.merge && <button className="btn ghost" onClick={() => pick("replace")}>Substituir</button>}
+          <button className="btn primary" data-primary onClick={() => pick(c.merge ? "merge" : "replace")}>{c.merge ? "Mesclar" : "Substituir"}</button>
         </div>
       </DialogContent>
     </Dialog>
