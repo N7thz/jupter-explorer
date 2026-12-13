@@ -22,6 +22,7 @@ import { type Known, Sidebar } from "./shell/Sidebar";
 import { load, save, usePref } from "./shell/store";
 import * as T from "./shell/tabs";
 import { useFolder } from "./shell/useFolder";
+import { useSpring } from "./shell/spring";
 import { isMainWindow, openWindow, windowFolder } from "./shell/windows";
 import { expandPath } from "./api/nav";
 
@@ -41,6 +42,7 @@ export default function App() {
   const [pinned, setPinned] = useState<string[] | null>(() => load<string[] | null>("pinned", null));
   const [recent, setRecent] = useState<string[]>(() => load<string[]>("recent", []));
   const [drives, setDrives] = useState<Drive[]>([]);
+  useSpring();
 
   // pastas do Windows: início das abas e fixados padrão na primeira abertura
   useEffect(() => {

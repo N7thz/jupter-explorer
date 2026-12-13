@@ -228,6 +228,7 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
   };
   const itemEvents = (it: Item) => ({
     "data-path": it.path,
+    "data-dir": it.isDir || undefined, // spring.ts abre a pasta ao segurar um arrasto sobre ela
     onMouseDown: (e: React.MouseEvent) => { if (e.shiftKey) e.preventDefault(); /* evita selecionar texto */ if (e.button === 0) press.current = { x: e.clientX, y: e.clientY, path: it.path }; },
     onClick: (e: React.MouseEvent) => onPick(it.path, { shift: e.shiftKey, ctrl: e.ctrlKey }),
     onAuxClick: (e: React.MouseEvent) => { if (e.button === 1 && it.isDir) nav.openInNewTab(it.path); },
