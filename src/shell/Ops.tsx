@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
 import { AlertTriangle, Check, LoaderCircle, X } from "lucide-react";
@@ -6,26 +6,17 @@ import { cancelTransfer, compress, createFolder, extract, type Moved, type OpSum
 import type { Item } from "./folder";
 import { virtualOf } from "./saved";
 import { formatCount } from "./format";
-import { applyRule, batchProblem, nameProblem, type Rule } from "./renameRule";
+import { Rename } from "./Rename";
+import { blocker, type Entry, entry, itemsOf, lastUndoable, push, type Undo } from "./history";
+import { History } from "./OpsHistory";
+import { fileInfo } from "../api/preview";
 import { recycleFind, recycleRestore } from "../api/organize";
 import { listDir } from "../api/fs";
-import { Seg } from "./controls";
 import { type Choice, type Conflict, ConflictDialog, findConflicts } from "./Conflict";
 
 const nameOf = (p: string) => p.split("\\").pop() ?? p;
 const dirOf = (p: string) => p.slice(0, p.lastIndexOf("\\")) || p;
 const plural = (n: number, one: string, many: string) => `${formatCount(n)} ${n === 1 ? one : many}`;
-
-/** O que dá para desfazer de uma operação concluída. */
-type Undo =
-  | { kind: "rename"; pairs: Moved[] }
-  | { kind: "trash"; paths: string[] }
-  | { kind: "copy"; made: string[] }
-  | { kind: "move"; pairs: Moved[] }
-  /** colou substituindo: desfaz a cópia/movimento e tira os antigos da Lixeira */
-  | { kind: "replace"; inner?: Undo; ids: string[] }
-  /** várias etapas (mesclar pastas): desfaz da última para a primeira */
-  | { kind: "group"; list: Undo[] };
 
 type Strip =
   | { state: "running"; id: number; title: string; progress?: OpsProgress; total: number }
@@ -44,8 +35,15 @@ export function useOps(onReveal: (path: string) => void) {
   const [strip, setStrip] = useState<Strip | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
   const [conflict, setConflict] = useState<{ list: Conflict[]; dest: string; done: (c: Map<string, Choice> | null) => void } | null>(null);
-  const history = useRef<Undo[]>([]);
-  const busy = strip?.state === "running";
+  // histórico das últimas operações; o ref acompanha o estado para quem lê fora do render (Ctrl+Z, faixa)
+  const [log, setLog] = useState<Entry[]>([]);
+  const logRef = useRef<Entry[]>([]);
+  const setLogBoth = (f: (l: Entry[]) => Entry[]) => { logRef.current = f(logRef.current); setLog(logRef.current); };
+  const [histOpen, setHistOpen] = useState(false);
+  const [why, setWhy] = useState(new Map<number, string>());
+  const [undoing, setUndoing] = useState(false);
+  const record = (title: string, undo?: Undo, items?: string[]) => setLogBoth((l) => push(l, entry(title, items ?? itemsOf(undo), undo)));
+  const busy = strip?.state === "running" || undoing;
 
   useEffect(() => {
     const un = listen<OpsProgress>("ops-progress", (e) =>
@@ -61,7 +59,7 @@ export function useOps(onReveal: (path: string) => void) {
   }, [strip]);
 
   const finish = (title: string, s: OpSummary, undo: Undo | undefined, sub?: string) => {
-    if (undo) history.current = [...history.current.slice(-19), undo];
+    record(title, undo, undo ? undefined : s.done.map((d) => d.to).filter(Boolean));
     setStrip({ state: "done", title, sub, undo, errors: s.errors, reveal: s.done[0]?.to || undefined });
   };
 
@@ -193,16 +191,33 @@ export function useOps(onReveal: (path: string) => void) {
     }
   };
 
-  const undo = async () => {
-    const u = history.current.pop();
-    if (!u || busy) return;
+  const exists = (p: string) => fileInfo(p).then(() => true, () => false);
+  const inBin = (paths: string[]) => recycleFind(paths).then((ids) => ids.length, () => 0);
+
+  /** Desfaz uma operação do histórico, se os arquivos ainda estão onde ela os deixou. */
+  const undoEntry = async (id: number) => {
+    const e = logRef.current.find((x) => x.id === id);
+    if (!e?.undo || e.undone || busy) return;
+    setUndoing(true);
     try {
-      await revert(u);
-      setStrip({ state: "done", title: "Desfeito", sub: u.kind === "copy" ? "As cópias foram para a Lixeira." : undefined, errors: [] });
-    } catch (e) {
-      setStrip({ state: "done", title: "Não deu para desfazer", errors: [{ path: "", message: errText(e) }] });
-    }
+      const b = await blocker(e.undo, exists, inBin);
+      if (b) {
+        setWhy((m) => new Map(m).set(id, b));
+        setStrip({ state: "done", title: `Não dá para desfazer “${e.title}”`, errors: [{ path: "", message: b }] });
+        return;
+      }
+      await revert(e.undo);
+      setLogBoth((l) => push(l.map((x) => (x.id === id ? { ...x, undone: true } : x)), entry(`Desfeito: ${e.title}`, e.items)));
+      setWhy((m) => { const n = new Map(m); n.delete(id); return n; });
+      setStrip({ state: "done", title: "Desfeito", sub: e.undo.kind === "copy" ? "O que foi criado foi para a Lixeira." : undefined, errors: [] });
+    } catch (err) {
+      setWhy((m) => new Map(m).set(id, errText(err)));
+      setStrip({ state: "done", title: "Não deu para desfazer", errors: [{ path: "", message: errText(err) }] });
+    } finally { setUndoing(false); }
   };
+
+  /** Ctrl+Z: a mais nova que ainda tem o que desfazer. */
+  const undo = () => { const e = lastUndoable(logRef.current); if (e) undoEntry(e.id); };
 
   const api = {
     clip,
@@ -234,7 +249,7 @@ export function useOps(onReveal: (path: string) => void) {
       if (virtualOf(dir)) return;
       try {
         const p = await createFolder(dir);
-        history.current = [...history.current.slice(-19), { kind: "copy", made: [p] }];
+        record(`Pasta “${nameOf(p)}” criada`, { kind: "copy", made: [p] });
         onReveal(p);
         setAsk({ kind: "rename", items: [{ name: nameOf(p), path: p, kind: "folder", modified: "", mtime: 0, size: 0, isDir: true, ext: "" }] });
       } catch (e) { setStrip({ state: "done", title: "Não deu para criar a pasta", errors: [{ path: "", message: errText(e) }] }); }
@@ -245,14 +260,19 @@ export function useOps(onReveal: (path: string) => void) {
     },
     /** aviso avulso na mesma faixa (com erro, fica até dispensar) */
     notify: (title: string, error?: string) => setStrip({ state: "done", title, errors: error ? [{ path: "", message: error }] : [] }),
+    /** registra no histórico o que outra parte do app fez (conversão): desfazer manda `made` para a Lixeira */
+    recordMade: (title: string, made: string[]) => { if (made.length) record(title, { kind: "copy", made }); },
     undo,
+    openHistory: () => setHistOpen(true),
   };
 
   const ui = (
     <>
       {strip && <OpsStrip s={strip} onReveal={onReveal} onClose={() => setStrip(null)}
         onCancel={() => strip.state === "running" && cancelTransfer(strip.id)}
-        onUndo={() => { if (strip.state === "done" && strip.undo && history.current[history.current.length - 1] === strip.undo) undo(); }} />}
+        onUndo={() => { const e = strip.state === "done" && strip.undo ? logRef.current.find((x) => x.undo === strip.undo) : undefined; if (e) undoEntry(e.id); }} />}
+      <History open={histOpen} list={log} busy={busy} why={why} onUndo={undoEntry} onClose={() => setHistOpen(false)}
+        onReveal={(p) => { setHistOpen(false); onReveal(p); }} />
       <Dialog open={!!ask} onOpenChange={(o) => { if (!o) setAsk(null); }}>
         <DialogBackdrop className="scrim" />
         <DialogContent className="ask" initialFocus={ask?.kind === "rename" ? "#rn-0" : "[data-primary]"}>
@@ -284,56 +304,6 @@ function Confirm({ title, body, action, onOk, onCancel }: { title: string; body:
       <p className="ask-b">{body}</p>
       <div className="ask-a"><button className="btn ghost" onClick={onCancel}>Cancelar</button><button className="btn primary" data-primary onClick={onOk}>{action}</button></div>
     </>
-  );
-}
-
-function Rename({ items, onOk, onCancel }: { items: Item[]; onOk: (pairs: { path: string; name: string }[]) => void; onCancel: () => void }) {
-  const one = items.length === 1 ? items[0] : undefined;
-  const [name, setName] = useState(one?.name ?? "");
-  const [rule, setRule] = useState<Rule>({ mode: "replace", find: "", with: "" });
-  const input = useRef<HTMLInputElement>(null);
-  // no nome único, seleciona só a parte antes da extensão, como no Explorer
-  useEffect(() => {
-    const el = input.current;
-    if (!el || !one) return;
-    const dot = one.isDir ? -1 : one.name.lastIndexOf(".");
-    requestAnimationFrame(() => el.setSelectionRange(0, dot > 0 ? dot : one.name.length));
-  }, []);
-  const names = useMemo(() => (one ? [name] : applyRule(items, rule)), [one, name, items, rule]);
-  const problem = one ? nameProblem(name) : batchProblem(names);
-  const changed = names.some((n, i) => n !== items[i].name);
-  const ok = !problem && changed;
-  const submit = (e: React.FormEvent) => { e.preventDefault(); if (ok) onOk(items.map((it, i) => ({ path: it.path, name: names[i] }))); };
-
-  return (
-    <form onSubmit={submit}>
-      <DialogTitle className="ask-t">{one ? "Renomear" : `Renomear ${formatCount(items.length)} itens`}</DialogTitle>
-      {one ? (
-        <input id="rn-0" ref={input} className="field" value={name} onChange={(e) => setName(e.target.value)} spellCheck={false} aria-label="Nome novo" />
-      ) : (
-        <>
-          <Seg label="Como renomear" value={rule.mode} options={[["replace", "Substituir texto"], ["number", "Numerar"]]}
-            onChange={(m) => setRule(m === "replace" ? { mode: "replace", find: "", with: "" } : { mode: "number", base: "", start: 1 })} />
-          {rule.mode === "replace" ? (
-            <div className="row2">
-              <label>Procurar<input id="rn-0" className="field" value={rule.find} onChange={(e) => setRule({ ...rule, find: e.target.value })} spellCheck={false} /></label>
-              <label>Trocar por<input className="field" value={rule.with} onChange={(e) => setRule({ ...rule, with: e.target.value })} spellCheck={false} /></label>
-            </div>
-          ) : (
-            <div className="row2">
-              <label>Nome<input id="rn-0" className="field" value={rule.base} placeholder="Viagem" onChange={(e) => setRule({ ...rule, base: e.target.value })} spellCheck={false} /></label>
-              <label>Começa em<input className="field" type="number" min={0} value={rule.start} onChange={(e) => setRule({ ...rule, start: Math.max(0, Number(e.target.value) || 0) })} /></label>
-            </div>
-          )}
-          <ul className="rn-prev" aria-label="Prévia dos nomes">
-            {items.slice(0, 4).map((it, i) => <li key={it.path}><span className="old">{it.name}</span><span className="arr">→</span><span>{names[i]}</span></li>)}
-            {items.length > 4 && <li className="more">e mais {formatCount(items.length - 4)}</li>}
-          </ul>
-        </>
-      )}
-      <p className={`ask-err${problem && changed ? " on" : ""}`} role="alert">{changed ? problem : ""}</p>
-      <div className="ask-a"><button type="button" className="btn ghost" onClick={onCancel}>Cancelar</button><button className="btn primary" type="submit" disabled={!ok}>Renomear</button></div>
-    </form>
   );
 }
 

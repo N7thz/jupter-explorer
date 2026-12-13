@@ -1,0 +1,43 @@
+/* Renomear em lote: opções, formatos de data e prévia rolável com repetidos marcados */
+.ask label.rn-opt { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-top: var(--s3); font-size: var(--text-sm); color: var(--text-2); }
+.rn-opt small { flex-basis: 100%; padding-left: 24px; font-size: var(--text-xs); color: var(--text-3); }
+.row3 { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: var(--s3); }
+.rn-chips { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.rn-chips .chip.on, .rn-chips .chip.on:hover { border-color: var(--accent-line); color: var(--accent); background: var(--accent-soft); }
+.rn-sa { max-height: 200px; margin-top: var(--s3); border-radius: var(--r-row); background: var(--hover); }
+.rn-sa .rn-prev { margin: 0; background: none; }
+.rn-prev > div { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: var(--s2); padding: 1px 4px; border-radius: 4px; }
+.rn-prev > div > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rn-prev > div.dup { background: color-mix(in srgb, var(--danger) 12%, transparent); }
+.rn-prev > div.dup > span:last-child { color: var(--danger); }
+
+/* Histórico de operações */
+.hist { top: 10vh; width: min(640px, calc(100vw - 48px)); display: flex; flex-direction: column; max-height: 76vh; }
+.hist-sub { margin-top: calc(var(--s2) * -1); font-size: var(--text-xs); }
+.hist-sa { min-height: 120px; margin: var(--s3) 0 0; border-top: 1px solid var(--line); }
+.hist-row { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; gap: var(--s3); align-items: center; padding: var(--s2); border-radius: var(--r-row); font-size: var(--text-sm); }
+.hist-row:hover { background: var(--hover); }
+.hist-row.undone .hist-title { color: var(--text-3); text-decoration: line-through; }
+.hist-t { color: var(--text-3); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.hist-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.hist-title { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hist-items { color: var(--text-3); font-size: var(--text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hist-items .lnk { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.hist-items .lnk:hover, .hist-items .lnk:focus-visible { color: var(--accent); text-decoration: underline; }
+.hist-why { color: var(--danger); font-size: var(--text-xs); overflow-wrap: anywhere; }
+.hist-tag { color: var(--text-3); font-size: var(--text-xs); }
+.hist-row .btn { gap: 4px; }
+
+/* Configurações: atalhos e ações */
+.keys, .acts-list { list-style: none; margin: 0; padding: 0; }
+.keys .set-row, .acts-list .set-row { flex-wrap: wrap; }
+.keys-b { display: flex; align-items: center; gap: var(--s2); flex-shrink: 0; }
+.keys-b .kbd { margin: 0; }
+.keys-rec { font-size: var(--text-xs); color: var(--accent); }
+.keys-none { font-size: var(--text-xs); color: var(--text-3); }
+.keys-warn { flex-basis: 100%; display: flex; align-items: center; justify-content: flex-end; gap: var(--s2); font-size: var(--text-xs); color: var(--danger); }
+.acts-list .set-l small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acts-form { display: grid; gap: var(--s3); margin-top: var(--s2); }
+.ask.set .acts-form label { display: flex; flex-direction: column; gap: 4px; font-size: var(--text-xs); color: var(--text-3); }
+.acts-form .set-note, .acts-form .ask-err { margin: 0; }
+.acts-a { display: flex; justify-content: flex-end; gap: var(--s2); }

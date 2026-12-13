@@ -1,6 +1,14 @@
 /** Regras do renomear em lote e a checagem de nome do Windows (a mesma do Rust, para avisar antes). */
 
-export type Rule = { mode: "replace"; find: string; with: string } | { mode: "number"; base: string; start: number };
+export type Case = "upper" | "lower" | "title";
+export type Rule =
+  | { mode: "replace"; find: string; with: string; regex?: boolean }
+  | { mode: "number"; base: string; start: number; digits?: number }
+  | { mode: "date"; format: string; keep: boolean }
+  | { mode: "case"; to: Case };
+
+/** Formatos da data: AAAA ano, MM mês, DD dia, HH hora, mm minuto, ss segundo. */
+export const DATE_FORMATS = ["AAAA-MM-DD", "AAAA-MM-DD HH.mm.ss", "AAAAMMDD_HHmmss", "DD-MM-AAAA"];
 
 const BAD = /[\\/:*?"<>|\u0000-\u001f]/;
 const RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)$/i;
@@ -20,22 +28,64 @@ const splitExt = (n: string, isDir: boolean): [string, string] => {
   return isDir || i <= 0 ? [n, ""] : [n.slice(0, i), n.slice(i)];
 };
 
-/** Nomes novos, na ordem dos itens. Substituir não diferencia maiúsculas e não mexe na extensão. */
-export function applyRule(items: { name: string; isDir: boolean }[], r: Rule): string[] {
-  const width = String(items.length + (r.mode === "number" ? r.start - 1 : 0)).length;
+/** Expressão regular da regra, ou o erro dela. */
+function patternOf(r: Extract<Rule, { mode: "replace" }>): RegExp | string {
+  try { return new RegExp(r.regex ? r.find : r.find.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"); } catch (e) { return String((e as Error).message); }
+}
+
+/** Erro na própria regra (expressão regular inválida), ou null. */
+export function ruleProblem(r: Rule): string | null {
+  if (r.mode !== "replace" || !r.find) return null;
+  const p = patternOf(r);
+  return typeof p === "string" ? `Expressão regular inválida: ${p}` : null;
+}
+
+const pad = (n: number, w = 2) => String(n).padStart(w, "0");
+/** Data (ms) no formato escolhido, no fuso local. */
+export function formatDate(ms: number, f: string): string {
+  const d = new Date(ms);
+  const parts: Record<string, string> = { AAAA: String(d.getFullYear()), MM: pad(d.getMonth() + 1), DD: pad(d.getDate()), HH: pad(d.getHours()), mm: pad(d.getMinutes()), ss: pad(d.getSeconds()) };
+  return f.replace(/AAAA|MM|DD|HH|mm|ss/g, (t) => parts[t]);
+}
+
+const toCase = (s: string, c: Case) =>
+  c === "upper" ? s.toLocaleUpperCase("pt-BR") : c === "lower" ? s.toLocaleLowerCase("pt-BR")
+    : s.toLocaleLowerCase("pt-BR").replace(/(^|[\s_\-.(\[])(\p{L})/gu, (_, a: string, b: string) => a + b.toLocaleUpperCase("pt-BR"));
+
+/** Nomes novos, na ordem dos itens. Só mexe no nome antes da extensão (maiúsculas/minúsculas mexem nela também).
+ *  Substituir não diferencia maiúsculas; com regex, "$1" traz o grupo. `dates` (ms) é a data de cada item, para o modo data. */
+export function applyRule(items: { name: string; isDir: boolean }[], r: Rule, dates: (number | undefined)[] = []): string[] {
+  const width = r.mode === "number" ? Math.max(r.digits ?? 0, String(items.length + r.start - 1).length) : 0;
+  const re = r.mode === "replace" && r.find ? patternOf(r) : null;
   return items.map((it, i) => {
     const [stem, ext] = splitExt(it.name, it.isDir);
     if (r.mode === "number") return `${r.base}${r.base ? " " : ""}${String(r.start + i).padStart(width, "0")}${ext}`;
-    if (!r.find) return it.name;
-    const esc = r.find.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    return stem.replace(new RegExp(esc, "gi"), r.with) + ext;
+    if (r.mode === "case") return r.to === "title" ? toCase(stem, "title") + ext.toLocaleLowerCase("pt-BR") : toCase(it.name, r.to);
+    if (r.mode === "date") {
+      const ms = dates[i];
+      if (ms == null) return it.name;
+      return `${formatDate(ms, r.format)}${r.keep ? ` ${stem}` : ""}${ext}`;
+    }
+    if (!re || typeof re === "string") return it.name;
+    return stem.replace(re, r.with) + ext;
   });
+}
+
+/** Índices dos itens cujo nome novo repete o de outro (sem diferenciar maiúsculas). */
+export function repeated(names: string[]): Set<number> {
+  const first = new Map<string, number>();
+  const out = new Set<number>();
+  names.forEach((n, i) => {
+    const k = n.toLowerCase();
+    if (first.has(k)) { out.add(first.get(k)!); out.add(i); } else first.set(k, i);
+  });
+  return out;
 }
 
 /** Problema do lote: nome inválido ou dois itens com o mesmo nome novo. */
 export function batchProblem(names: string[]): string | null {
   for (const n of names) { const p = nameProblem(n); if (p) return `${n || "(vazio)"}: ${p}`; }
-  const seen = new Set<string>();
-  for (const n of names) { const k = n.toLowerCase(); if (seen.has(k)) return `Dois itens ficariam com o nome “${n}”.`; seen.add(k); }
+  const rep = [...repeated(names)];
+  if (rep.length) return `${rep.length} itens ficariam com nomes repetidos, como “${names[rep[0]]}”.`;
   return null;
 }
