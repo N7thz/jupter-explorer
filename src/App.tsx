@@ -8,6 +8,7 @@ import { Main, type Nav } from "./shell/Main";
 import { Preview } from "./shell/Preview";
 import { Search, type SearchCommand } from "./shell/Search";
 import { useOps } from "./shell/Ops";
+import { useQuick } from "./shell/Quick";
 import { useLayout } from "./shell/columns";
 import { groupItems } from "./shell/groups";
 import { RecycleBin } from "./shell/RecycleBin";
@@ -168,6 +169,7 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
   };
   const conv = useConvert(reveal);
   const ops = useOps(reveal);
+  const quick = useQuick(reveal);
   const nav: Nav = {
     canBack: tab.hist.at > 0,
     canForward: tab.hist.at < tab.hist.list.length - 1,
@@ -273,7 +275,7 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
         previewOn={previewOn} onTogglePreview={() => setPreviewOn((v) => !v)} view={view} setView={setView} layout={layout}
         actions={{ isPinned, togglePin, convert: conv.start, converting: conv.busy,
           cut: ops.cut, copyItems: ops.copy, paste: ops.clip ? ops.paste : undefined, rename: ops.rename, trash: ops.trash,
-          newFolder: ops.newFolder, extract: ops.extract, compress: ops.compress, showHidden, toggleHidden: () => setShowHidden((v) => !v) }} />
+          newFolder: ops.newFolder, extract: ops.extract, compress: ops.compress, showHidden, toggleHidden: () => setShowHidden((v) => !v), quick: quick.actions }} />
       {previewOn && <Preview item={marked.length > 1 ? undefined : cursorItem} many={marked.length > 1 ? marked : undefined}
         onOpen={(it: Item) => (it.isDir ? nav.go : openFile)(it.path)}
         pinned={!!cursorItem && isPinned(cursorItem.path)}
@@ -284,6 +286,7 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
         onReveal={(h) => reveal(h.path)} commands={commands} />
       {conv.strip}
       {ops.ui}
+      {quick.ui}
       <RecycleBin open={recycle} onClose={() => setRecycle(false)} onReveal={(p) => { setRecycle(false); reveal(p); }} />
       <UpdateStrip />
     </div>

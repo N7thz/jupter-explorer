@@ -68,7 +68,7 @@ type Props = {
   /** colunas visíveis e agrupamento (só na lista) */
   layout: Layout;
   actions: Pick<MenuActions, "isPinned" | "togglePin" | "convert" | "converting" | "cut" | "copyItems" | "paste" | "rename" | "trash"
-    | "newFolder" | "extract" | "compress" | "showHidden" | "toggleHidden">;
+    | "newFolder" | "extract" | "compress" | "showHidden" | "toggleHidden" | "quick">;
 };
 
 export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, onPick, onSelectAll, query, onQuery, errors, previewOn, onTogglePreview, view, setView, layout, actions }: Props) {

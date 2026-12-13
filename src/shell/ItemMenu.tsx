@@ -9,6 +9,7 @@ import { showProperties } from "../api/system";
 import type { Item } from "./folder";
 import { formatCount } from "./format";
 import { LABEL, useTargets } from "./Preview";
+import { QuickItems, type QuickActions } from "./Quick";
 
 const I = { size: 16, strokeWidth: 1.5, "aria-hidden": true } as const;
 
@@ -35,6 +36,8 @@ export type MenuActions = {
   toggleHidden: () => void;
   /** mostra a falha de uma ação (o arquivo sumiu, sem permissão) */
   fail: (msg: string) => void;
+  /** girar, juntar PDFs, papel de parede, comparar */
+  quick: QuickActions;
 };
 
 const copy = (text: string) => navigator.clipboard.writeText(text);
@@ -122,6 +125,7 @@ export function ItemMenu({ items, folder, all, a }: { items: Item[]; folder: str
           )}
           {one && EXTRACTABLE.test(one.name) && <Act icon={<PackageOpen {...I} />} label="Extrair aqui" onSelect={() => a.extract(one)} />}
           <Act icon={<FileArchive {...I} />} label="Compactar em ZIP" onSelect={() => a.compress(items.map((i) => i.path))} />
+          <QuickItems items={items} q={a.quick} />
           <MenuSeparator className="msep" />
           <Act icon={<Scissors {...I} />} label="Recortar" onSelect={() => a.cut(items.map((i) => i.path))} />
           <Act icon={<CopyPlus {...I} />} label="Copiar" onSelect={() => a.copyItems(items.map((i) => i.path))} />
