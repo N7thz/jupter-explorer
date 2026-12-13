@@ -12,6 +12,7 @@ import { KIND_LABEL, KindIcon } from "./icons";
 import { ItemMenu, type MenuActions } from "./ItemMenu";
 import { Thumb } from "./preview/Thumb";
 import { TagDots, VirtualCrumb } from "./TagViews";
+import { GitBranchLabel, GitMark, useGit } from "./git";
 import { virtualOf } from "./saved";
 import { QuickLook } from "./QuickLook";
 import type { Mods, Selection } from "./selection";
@@ -87,6 +88,7 @@ type Props = {
 
 export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, onPick, onSelectAll, query, onQuery, errors, previewOn, onTogglePreview, view, setView, layout: fullLayout, actions, passive, onHistory }: Props) {
   const { path, error, loading, fresh } = folder;
+  const git = useGit(path, folder.items);
   const scroller = useRef<HTMLDivElement>(null);
   // a vista Colunas embrulha a lista em outro pai e o React recria o elemento: largura e rolagem seguem o elemento atual
   const [listEl, setListEl] = useState<HTMLDivElement | null>(null);
@@ -389,7 +391,7 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
                         {err && <span className="gerr"><AlertTriangle size={14} aria-hidden /></span>}
                         {fresh.has(it.path) && <span className="tag">novo</span>}
                       </span>
-                      <span className="gn">{it.name}<TagDots path={it.path} /></span>
+                      <span className="gn">{it.name}<GitMark git={git} name={it.name} /><TagDots path={it.path} /></span>
                     </div>
                   );
                 })}
@@ -416,7 +418,7 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
                     {it.kind === "image" || it.kind === "video"
                       ? <Thumb path={it.path} mtime={it.mtime} size={40} className="thumb" fallback={<KindIcon kind={it.kind} />} />
                       : <KindIcon kind={it.kind} />}
-                    <Name name={it.name} /><TagDots path={it.path} />{fresh.has(it.path) && <span className="tag">novo</span>}</span>
+                    <Name name={it.name} /><GitMark git={git} name={it.name} /><TagDots path={it.path} />{fresh.has(it.path) && <span className="tag">novo</span>}</span>
                   {err && layout.cols.length > 1
                     // shortcut: linha fica com 32 px (lista virtualizada de altura fixa); a mensagem inteira vai no title
                     ? <span className="errmsg" title={err} style={{ gridColumn: `span ${layout.cols.length - 1}` }}><AlertTriangle size={14} aria-hidden />Não converteu: {err}</span>
@@ -441,6 +443,7 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
         <span>{loading ? "Lendo…" : query ? `${formatCount(items.length)} de ${formatCount(total)} itens` : `${formatCount(total)} itens`}</span>
         {marked.length === 1 && !marked[0].isDir && <span>1 selecionado ({formatSize(markedSize)})</span>}
         {marked.length > 1 && <span>{formatCount(marked.length)} selecionados{markedSize ? ` (${formatSize(markedSize)})` : ""}</span>}
+        <GitBranchLabel git={git} />
         {note && <span className="r fail" role="alert" title={note}><AlertTriangle size={12} aria-hidden />{note}</span>}
       </div>
     </main>

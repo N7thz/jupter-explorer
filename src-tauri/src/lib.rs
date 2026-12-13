@@ -4,6 +4,7 @@ mod dragout;
 mod drives;
 mod fileops;
 mod fs;
+mod git;
 mod nav;
 mod preview;
 mod props;
@@ -46,6 +47,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             fs::list_dir,
+            git::git_status,
             nav::expand_path,
             nav::open_terminal,
             drives::list_drives,

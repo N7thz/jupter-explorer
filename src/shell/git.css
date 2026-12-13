@@ -1,0 +1,6 @@
+/* Marcas do git ao lado do nome (git.tsx) */
+.git { flex-shrink: 0; margin-left: var(--s1); font: 500 11px/1 var(--font-mono); }
+.git-M { color: var(--type-audio); }
+.git-N { color: var(--ok); }
+.git-I, .git-C { color: var(--text-3); }
+.git-branch { display: inline-flex; align-items: center; gap: 4px; font-family: var(--font-mono); }
