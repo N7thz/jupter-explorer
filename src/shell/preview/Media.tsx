@@ -14,6 +14,9 @@ type Props = { item: Item; onMeta: (m: MediaMeta) => void };
 const IMAGE_MAX = 100 * 1024 * 1024;
 const MODEL_MAX = 150 * 1024 * 1024;
 const Model = lazy(() => import("./Model"));
+const Extra = lazy(() => import("./Extra"));
+/** Mostrados pelo Extra.tsx, carregado só quando precisa (marked, DOMPurify, fflate, postal-mime). */
+const EXTRA = new Set(["md", "markdown", "ttf", "otf", "woff", "woff2", "epub", "eml"]);
 
 /** O componente é remontado a cada arquivo (key no Preview), então carrega uma vez só. */
 function useLoad<T>(load: () => Promise<T>): { data?: T; error?: string } {
@@ -29,13 +32,13 @@ function useLoad<T>(load: () => Promise<T>): { data?: T; error?: string } {
   return state;
 }
 
-function Msg({ item, children }: { item: Item; children: ReactNode }) {
+export function Msg({ item, children }: { item: Item; children: ReactNode }) {
   return <div className="big pv-msg" role="status"><KindIcon kind={item.kind} size={48} strokeWidth={1} /><span>{children}</span></div>;
 }
 
 type WaitProps<T> = { item: Item; load: () => Promise<T>; children: (data: T) => ReactNode; loading?: string; fail?: (error: string) => ReactNode };
 
-function Wait<T>({ item, load, children, loading = "Carregando…", fail }: WaitProps<T>) {
+export function Wait<T>({ item, load, children, loading = "Carregando…", fail }: WaitProps<T>) {
   const { data, error } = useLoad(load);
   if (error) return fail ? fail(error) : <Msg item={item}>{error}</Msg>;
   if (data === undefined) return <Msg item={item}>{loading}</Msg>;
@@ -107,7 +110,7 @@ function Pdf({ item }: { item: Item }) {
 const OFFICE_DOC = new Set("doc docx docm rtf odt ppt pptx pptm pps ppsx odp".split(" "));
 const OFFICE_SHEET = new Set("xls xlsx xlsm ods".split(" "));
 
-function OpenWith({ path }: { path: string }) {
+export function OpenWith({ path }: { path: string }) {
   const [failure, setFailure] = useState("");
   return (
     <>
@@ -139,7 +142,7 @@ function Office({ item, children }: { item: Item; children: ReactNode }) {
 /** Extensões que o highlight.js não reconhece pelo nome. */
 const LANG: Record<string, string> = { toml: "ini", conf: "ini", cfg: "ini", env: "ini", vue: "xml", svelte: "xml", gpx: "xml", h: "c", hpp: "cpp" };
 
-function Text({ item }: { item: Item }) {
+export function Text({ item }: { item: Item }) {
   const load = async () => {
     const [bytes, { default: hljs }] = await Promise.all([readHead(item.path, HEAD_MAX), import("highlight.js/lib/common")]);
     const text = decodeText(bytes);
@@ -244,6 +247,7 @@ function Compressed({ item }: { item: Item }) {
 export function Media({ item, onMeta }: Props) {
   if (item.isDir) return <div className="big"><KindIcon kind={item.kind} size={64} strokeWidth={1} /></div>;
   if (!item.size) return <Msg item={item}>Arquivo vazio.</Msg>;
+  if (EXTRA.has(item.ext)) return <Suspense fallback={<Msg item={item}>Carregando…</Msg>}><Extra item={item} /></Suspense>;
   if (OFFICE_SHEET.has(item.ext)) return <Office item={item}><Spreadsheet item={item} /></Office>;
   if (OFFICE_DOC.has(item.ext)) {
     // a miniatura do Windows mostra a 1ª página quando há Office (ou o arquivo foi salvo com uma)
