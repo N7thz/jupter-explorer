@@ -42,6 +42,6 @@
 
 /* engrenagem no rodapé da lateral: fica embaixo mesmo com a lateral rolando */
 .side-set { position: sticky; bottom: calc(var(--s3) * -1); margin: auto calc(var(--s2) * -1) calc(var(--s3) * -1); padding: 0 var(--s5); height: 40px;
-  border-radius: 0; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--sidebar) 92%, transparent); }
+  border-radius: 0; border-top: 1px solid var(--line); background: var(--sidebar); }
 .side-set:hover { color: var(--text); }
 .side-set .kbd { margin-left: auto; }

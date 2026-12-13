@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createVirtualizer } from "@ui-sdk/core";
 import { AlertCircle, AlertTriangle, ArrowDownUp, Check, ArrowUp, FolderX, Lock, Unplug, ChevronLeft, ChevronRight, ChevronUp, Columns3, LayoutGrid, List, PanelRight, Rows3, Rows4, Search, SearchX, X } from "lucide-react";
 import { Menu, MenuCheckboxItem, MenuContent, MenuContextTrigger, MenuGroup, MenuGroupLabel, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger } from "@ui-sdk/react/menu";
@@ -84,6 +84,9 @@ type Props = {
 export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, onPick, onSelectAll, query, onQuery, errors, previewOn, onTogglePreview, view, setView, layout: fullLayout, actions, passive }: Props) {
   const { path, error, loading, fresh } = folder;
   const scroller = useRef<HTMLDivElement>(null);
+  // a vista Colunas embrulha a lista em outro pai e o React recria o elemento: largura e rolagem seguem o elemento atual
+  const [listEl, setListEl] = useState<HTMLDivElement | null>(null);
+  const listRef = useCallback((el: HTMLDivElement | null) => { scroller.current = el; setListEl(el); }, []);
   const filter = useRef<HTMLInputElement>(null);
   const cursor = Math.max(0, items.findIndex((it) => it.path === sel.cursor));
   const [density, setDensity] = usePref<Density>("density", "comfortable");
@@ -94,11 +97,11 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
   // a grade precisa da largura para saber quantos blocos cabem por linha
   const [width, setWidth] = useState(800);
   useEffect(() => {
-    const el = scroller.current!;
-    const ro = new ResizeObserver(() => setWidth(el.clientWidth));
-    ro.observe(el);
+    if (!listEl) return;
+    const ro = new ResizeObserver(() => setWidth(listEl.clientWidth));
+    ro.observe(listEl);
     return () => ro.disconnect();
-  }, []);
+  }, [listEl]);
   const perRow = grid ? Math.max(1, Math.floor((width - 16) / TILE_W)) : 1;
   const rowH = grid ? TILE_H : ROW[density] ?? ROW.comfortable;
   // cada linha virtual é um cabeçalho de grupo ou, na lista, um item e, na grade, uma fileira [início, fim) de blocos (items já vêm agrupados do App)
@@ -126,7 +129,7 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
     scrollMargin: 4,
     keep: () => [live.current.lineOf[live.current.cursor] ?? 0],
   }), [rowH, perRow, grid]); // trocar densidade, vista ou largura recria o virtualizador
-  useEffect(() => virtual.connect(scroller.current!), [virtual]);
+  useEffect(() => (listEl ? virtual.connect(listEl) : undefined), [virtual, listEl]);
   useEffect(() => virtual.refresh(), [virtual, items, cursor, lines]);
   const rows = useSyncExternalStore(virtual.subscribe, virtual.items);
   useEffect(() => { if (items.length) virtual.scrollToIndex(rowOf(cursor), { align: "auto" }); }, [virtual, items, cursor, perRow, lines]);
@@ -314,7 +317,7 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
       <Miller on={miller} path={path} cursor={items[cursor]} showHidden={actions.showHidden} onReveal={nav.reveal} onOpen={open}>
       <Menu>
       <MenuContextTrigger className="ctx" disabled={!!error} onContextMenuCapture={onContextMenu}>
-      <div className={`list${grid ? " grid" : ""}`} ref={scroller} tabIndex={0} role="listbox" aria-label="Arquivos" aria-multiselectable onKeyDown={onKey}
+      <div className={`list${grid ? " grid" : ""}`} ref={listRef} tabIndex={0} role="listbox" aria-label="Arquivos" aria-multiselectable onKeyDown={onKey}
         aria-activedescendant={items[cursor] ? `row-${cursor}` : undefined}
         onMouseMove={onDragMove} onMouseUp={() => { press.current = null; }}>
         {error ? (
