@@ -35,7 +35,14 @@ export const prefs = {
     subs.get(key)!.add(f);
     return () => { subs.get(key)!.delete(f); };
   },
+  /** Outra janela mudou a chave: esquece o valor guardado e relê do localStorage. */
+  reload(key: string) {
+    if (!vals.delete(key)) return;
+    subs.get(key)?.forEach((f) => f());
+  },
 };
+// O evento storage chega nas outras janelas do app (mesma origem) quando uma delas salva.
+if (typeof window !== "undefined") window.addEventListener("storage", (e) => { if (e.key?.startsWith("jupter.")) prefs.reload(e.key.slice(7)); });
 
 /** Como useState, mas salvo e igual em todo componente que usa a mesma chave. */
 export function usePref<T>(key: string, fallback: T) {
