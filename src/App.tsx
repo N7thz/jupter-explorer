@@ -88,8 +88,8 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
   const folder = useFolder(path, showHidden);
 
   // ordem e vista lembradas por pasta; pasta nova herda a última vista usada
-  const [prefs, setPrefs] = useState<Record<string, FolderPrefs>>(() => load("folderPrefs", {}));
-  useEffect(() => save("folderPrefs", prefs), [prefs]);
+  // compartilhada com o painel inativo (Dual), que mostra a pasta com a mesma ordem e vista
+  const [prefs, setPrefs] = usePref<Record<string, FolderPrefs>>("folderPrefs", {});
   const [lastView, setLastView] = usePref<View>("view", "list");
   const here = prefs[path.toLowerCase()] ?? {};
   const sort: Sort = here.sort ?? { col: "name", desc: false };
@@ -205,7 +205,7 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
       else if (e.altKey && k === "arrowleft") nav.back();
       else if (e.altKey && k === "arrowright") nav.forward();
       else if (e.altKey && k === "arrowup") nav.up();
-      else if (k === "f5") folder.reload();
+      else if (k === "f5" || (e.ctrlKey && k === "r")) folder.reload(); // com dois painéis o F5 copia (como no Total Commander); Ctrl+R sempre atualiza
       else if (e.ctrlKey && k === "h") setShowHidden((v) => !v);
       else if (e.ctrlKey && e.shiftKey && k === "n") live.current.ops.newFolder(T.pathOf(tab));
       else if (e.ctrlKey && k === "z" && !(e.target instanceof HTMLInputElement)) live.current.ops.undo();
@@ -228,7 +228,7 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
 
   const marked = items.filter((it) => sel.marked.has(it.path));
   const cursorItem = items.find((it) => it.path === sel.cursor);
-  const dual = useDual({ tabs, setTabs, showHidden, cursor: sel.cursor, want, setSel, send: ops.send,
+  const dual = useDual({ tabs, setTabs, showHidden, cursor: sel.cursor, want, setSel, send: ops.send, open: (it) => (it.isDir ? nav.go : openFile)(it.path),
     chosen: (marked.length ? marked : cursorItem ? [cursorItem] : []).map((it) => it.path) });
   const isPinned = (p: string) => pinned.some((x) => same(x, p));
   const togglePin = (p: string) => setPinned((x) => (isPinned(p) ? (x ?? []).filter((y) => !same(y, p)) : [...(x ?? []), p]));
@@ -251,7 +251,7 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
     { id: "new-window", label: "Nova janela", keywords: "abrir", run: () => detachTab(tab.id) },
     { id: "dual", label: dual.on ? "Voltar a um painel" : "Dois painéis", hint: "F3", keywords: "dividir lado a lado copiar mover", run: dual.toggle },
     { id: "preview", label: previewOn ? "Esconder a prévia" : "Mostrar a prévia", hint: "Ctrl+P", run: () => setPreviewOn((v) => !v) },
-    { id: "reload", label: "Atualizar a pasta", hint: "F5", run: folder.reload },
+    { id: "reload", label: "Atualizar a pasta", hint: dual.on ? "Ctrl+R" : "F5", run: folder.reload },
     ...(virtual ? [] : [{ id: "new-folder", label: "Nova pasta", hint: "Ctrl+Shift+N", keywords: "criar", run: () => ops.newFolder(path) }]),
     { id: "hidden", label: showHidden ? "Esconder itens ocultos" : "Mostrar itens ocultos", hint: "Ctrl+H", keywords: "sistema", run: () => setShowHidden((v) => !v) },
     { id: "up", label: "Pasta acima", hint: "Alt+↑", keywords: "subir", run: nav.up },
