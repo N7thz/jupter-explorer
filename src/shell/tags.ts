@@ -1,5 +1,6 @@
 // Etiquetas coloridas (estilo Finder): por caminho, no armazenamento local do app (não mexem no arquivo).
 // shortcut: guarda no localStorage do WebView (~5 MB, dezenas de milhares de itens); se crescer além disso, mover para um arquivo no Rust.
+import { listen } from "@tauri-apps/api/event";
 import { load, save } from "./store";
 
 export const COLORS = ["vermelho", "laranja", "amarelo", "verde", "azul", "roxo", "cinza"] as const;
@@ -70,6 +71,11 @@ if (typeof window !== "undefined") window.addEventListener("storage", (e) => {
   state = load<TagState>("tags", state);
   subs.forEach((f) => f());
 });
+
+// renomeado por fora do app na pasta aberta (watch.rs): a etiqueta vai junto. Renomear pelo app também chega aqui e não acha mais nada.
+// shortcut: só vale com o app aberto e dentro da pasta observada; mover para outra pasta (ou renomear com o app fechado) ainda perde a etiqueta.
+if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window)
+  listen<{ from: string; to: string }>("item-renamed", (e) => set(moved(state, [e.payload]))).catch(() => {});
 
 export const tags = {
   get: () => state,

@@ -1,4 +1,7 @@
-use notify::{RecommendedWatcher, RecursiveMode, Watcher};
+use notify::{
+    EventKind, RecommendedWatcher, RecursiveMode, Watcher,
+    event::{ModifyKind, RenameMode},
+};
 use serde::Serialize;
 use std::{
     collections::HashMap,
@@ -38,6 +41,13 @@ struct DirChange {
     dir: String,
 }
 
+/// Item renomeado (ou movido dentro da pasta) por fora do app: a etiqueta vai junto.
+#[derive(Serialize, Clone)]
+struct Renamed {
+    from: String,
+    to: String,
+}
+
 // assíncrono para pasta de rede lenta não travar a janela; a geração garante que a última pasta pedida é a que fica
 #[tauri::command]
 pub async fn watch_dir(path: String, slot: Option<String>, app: AppHandle, window: Window, state: State<'_, WatchState>) -> Result<(), String> {
@@ -46,10 +56,17 @@ pub async fn watch_dir(path: String, slot: Option<String>, app: AppHandle, windo
     // solta o anterior já, para não notificar a pasta velha enquanto a nova abre
     state.current.lock().unwrap_or_else(|e| e.into_inner()).insert(label.clone(), (gen_, None));
     let dir = path.clone();
+    let app2 = app.clone();
     let watcher = tauri::async_runtime::spawn_blocking(move || {
-        watch(&path, move |event| {
-            let _ = app.emit(event, DirChange { dir: dir.clone() });
-        })
+        watch(
+            &path,
+            move |event| {
+                let _ = app.emit(event, DirChange { dir: dir.clone() });
+            },
+            move |from, to| {
+                let _ = app2.emit("item-renamed", Renamed { from, to });
+            },
+        )
     })
     .await
     .map_err(|e| format!("Falha ao observar a pasta: {e}"))??;
@@ -75,14 +92,30 @@ fn key(window: &Window, slot: Option<String>) -> String {
 }
 
 /// Observa só o 1º nível; para quando o watcher devolvido é solto ou a pasta some.
+/// `renamed(de, para)`: no Windows o nome antigo e o novo chegam em dois eventos seguidos (From, To).
 fn watch(
     path: &str,
     notify: impl Fn(&'static str) + Send + 'static,
+    renamed: impl Fn(String, String) + Send + 'static,
 ) -> Result<RecommendedWatcher, String> {
     let fail = |e: notify::Error| format!("Não foi possível observar {path}: {e}");
     let (tx, rx) = mpsc::channel();
+    let mut from: Option<PathBuf> = None;
     // evento ou erro, tanto faz: a interface relista a pasta
-    let mut watcher = notify::recommended_watcher(move |_: notify::Result<notify::Event>| {
+    let mut watcher = notify::recommended_watcher(move |r: notify::Result<notify::Event>| {
+        if let Ok(e) = &r {
+            let s = |p: &PathBuf| p.to_string_lossy().into_owned();
+            match (e.kind, e.paths.as_slice()) {
+                (EventKind::Modify(ModifyKind::Name(RenameMode::From)), [f]) => from = Some(f.clone()),
+                (EventKind::Modify(ModifyKind::Name(RenameMode::To)), [t]) => {
+                    if let Some(f) = from.take() {
+                        renamed(s(&f), s(t));
+                    }
+                }
+                (EventKind::Modify(ModifyKind::Name(RenameMode::Both)), [f, t]) => renamed(s(f), s(t)),
+                _ => {}
+            }
+        }
         let _ = tx.send(());
     })
     .map_err(fail)?;
@@ -123,9 +156,13 @@ mod tests {
         for rename in [false, true] {
             fs::create_dir_all(&tmp).unwrap();
             let (tx, rx) = mpsc::channel();
-            let _watcher = watch(tmp.to_str().unwrap(), move |e| {
-                let _ = tx.send(e);
-            })
+            let _watcher = watch(
+                tmp.to_str().unwrap(),
+                move |e| {
+                    let _ = tx.send(e);
+                },
+                |_, _| {},
+            )
             .unwrap();
             let next = || rx.recv_timeout(Duration::from_secs(5)).unwrap();
 
@@ -141,6 +178,22 @@ mod tests {
             while next() != "dir-gone" {}
             let _ = fs::remove_dir_all(&moved);
         }
-        assert!(watch(tmp.to_str().unwrap(), |_| {}).is_err());
+        assert!(watch(tmp.to_str().unwrap(), |_| {}, |_, _| {}).is_err());
+    }
+
+    #[test]
+    fn avisa_renomear_com_nome_antigo_e_novo() {
+        let tmp = std::env::temp_dir().join(format!("jupter-watch-ren-{}", std::process::id()));
+        fs::create_dir_all(&tmp).unwrap();
+        fs::write(tmp.join("velho.txt"), b"1").unwrap();
+        let (tx, rx) = mpsc::channel();
+        let _watcher = watch(tmp.to_str().unwrap(), |_| {}, move |f, t| {
+            let _ = tx.send((f, t));
+        })
+        .unwrap();
+        fs::rename(tmp.join("velho.txt"), tmp.join("novo.txt")).unwrap();
+        let (f, t) = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(f.ends_with("velho.txt") && t.ends_with("novo.txt"), "{f} -> {t}");
+        let _ = fs::remove_dir_all(&tmp);
     }
 }
