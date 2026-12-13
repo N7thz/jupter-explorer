@@ -46,7 +46,7 @@ pub struct Index {
     names: String,
     folded: String,
     entries: Vec<Entry>,
-    /// id do arquivo na MFT, em paralelo a `entries`; vazio se montado por varredura
+    /// id do arquivo na MFT (ou hash do caminho, se por varredura), em paralelo a `entries`; vazio em índice salvo por versão antiga
     frns: Vec<u64>,
     by_frn: HashMap<u64, u32>,
     /// itens apagados ou renomeados ainda ocupando espaço (ver `compact`)
@@ -92,6 +92,24 @@ pub fn fold(s: &str, out: &mut String) {
             c => c,
         });
     }
+}
+
+const FNV: u64 = 0xcbf29ce484222325;
+
+fn fnv(mut h: u64, bytes: &[u8]) -> u64 {
+    for &b in bytes {
+        h = (h ^ b as u64).wrapping_mul(0x100000001b3);
+    }
+    h
+}
+
+fn child_frn(parent: u64, name: &str) -> u64 {
+    fnv(fnv(parent, b"\\"), name.to_lowercase().as_bytes())
+}
+
+/// Hash do caminho sem diferenciar maiúsculas; "C:\" e "C:" dão o mesmo valor.
+pub fn path_frn(path: &str) -> u64 {
+    path.split('\\').filter(|c| !c.is_empty()).fold(FNV, |h, c| child_frn(h, c))
 }
 
 impl Index {
@@ -196,6 +214,18 @@ impl Index {
         }
     }
 
+    /// Aplica mudança em um caminho completo do disco (varredura + watcher): só vale em índice montado por `build_from_scan`.
+    pub fn apply_path(&mut self, path: &Path, is_dir: bool, deleted: bool) {
+        let (Some(name), Some(parent)) = (path.file_name(), path.parent()) else { return };
+        let frn = path_frn(&path.to_string_lossy());
+        self.apply(&Change { frn, parent: path_frn(&parent.to_string_lossy()), name: name.to_string_lossy().into(), is_dir, deleted });
+    }
+
+    /// `apply`/`apply_path` só funcionam se todo item tem frn (índice salvo por varredura antiga não tem).
+    pub fn is_live(&self) -> bool {
+        self.frns.len() == self.entries.len()
+    }
+
     /// Vale a pena compactar (muito espaço ocupado por apagados/renomeados).
     pub fn wasteful(&self) -> bool {
         self.waste > 1000 && self.waste > self.entries.len() / 8
@@ -224,7 +254,9 @@ impl Index {
     /// devolve `false` para cancelar (aí devolve `None`).
     pub fn build_from_scan(root: &str, mut progress: impl FnMut(&Index) -> bool) -> Option<Index> {
         let mut index = Index::new(root);
-        let mut stack: Vec<u32> = Vec::new(); // stack[d] = último item visto na profundidade d+1
+        // frn sintético = hash do caminho em minúsculas; shortcut: ~28 B a mais por item (frns + by_frn), colisão (rara) faz um item sumir; trocar por FRN real se pesar
+        let mut stack: Vec<(u32, u64)> = Vec::new(); // stack[d] = último item (e seu frn) visto na profundidade d+1
+        let root_frn = path_frn(root);
         // pool próprio: no pool global do rayon, duas varreduras juntas fazem o jwalk desistir ("pool ocupado") e devolver vazio
         let walk = jwalk::WalkDir::new(root).skip_hidden(false).follow_links(false).parallelism(jwalk::Parallelism::RayonNewPool(4));
         for item in walk {
@@ -233,9 +265,11 @@ impl Index {
                 continue;
             }
             stack.truncate(item.depth - 1);
-            let parent = stack.last().copied().unwrap_or(ROOT);
-            let i = index.push(&item.file_name.to_string_lossy(), parent, item.file_type.is_dir(), None);
-            stack.push(i);
+            let (parent, parent_frn) = stack.last().copied().unwrap_or((ROOT, root_frn));
+            let name = item.file_name.to_string_lossy();
+            let frn = child_frn(parent_frn, &name);
+            let i = index.push(&name, parent, item.file_type.is_dir(), Some(frn));
+            stack.push((i, frn));
             if i % 65536 == 65535 && !progress(&index) {
                 return None;
             }
@@ -605,6 +639,28 @@ mod tests {
         assert_eq!(search(&[&ix], "anual", None, &[]).hits[0].path, "C:\\Documentos\\Relatórios\\RELATÓRIO Anual.pdf");
         ix.apply(&change(13, 11, "meu relatorio.docx", false)); // frn continua valendo depois de compactar
         assert_eq!(search(&[&ix], "meu", None, &[]).hits[0].path, "C:\\Documentos\\Relatórios\\meu relatorio.docx");
+    }
+
+    #[test]
+    fn varredura_acompanha_criar_e_apagar() {
+        let tmp = std::env::temp_dir().join(format!("jupter-live-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("sub")).unwrap();
+        fs::write(tmp.join("sub").join("antigo.txt"), b"1").unwrap();
+        let root = format!("{}\\", tmp.display());
+        let mut ix = Index::build_from_scan(&root, |_| true).unwrap();
+        assert!(ix.is_live());
+        let found = |ix: &Index, q| search(&[ix], q, None, &[]).total;
+        assert_eq!(found(&ix, "antigo"), 1);
+
+        let novo = tmp.join("sub").join("Novo.txt");
+        ix.apply_path(&novo, false, false);
+        assert_eq!(search(&[&ix], "novo", None, &[]).hits[0].path, novo.to_string_lossy());
+        ix.apply_path(&tmp.join("SUB").join("ANTIGO.TXT"), false, true); // caixa diferente acha o mesmo item
+        assert_eq!(found(&ix, "antigo"), 0);
+        ix.apply_path(&novo, false, true);
+        assert_eq!(found(&ix, "novo"), 0);
+        fs::remove_dir_all(&tmp).unwrap();
     }
 
     #[test]

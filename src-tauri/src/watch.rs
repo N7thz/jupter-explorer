@@ -4,6 +4,7 @@ use std::{
     path::PathBuf,
     sync::{
         Mutex,
+        atomic::{AtomicU64, Ordering},
         mpsc::{self, RecvTimeoutError},
     },
     thread,
@@ -16,29 +17,43 @@ const DEBOUNCE: Duration = Duration::from_millis(150);
 const POLL: Duration = Duration::from_secs(1);
 
 #[derive(Default)]
-pub struct WatchState(Mutex<Option<RecommendedWatcher>>);
+pub struct WatchState {
+    current: Mutex<Option<RecommendedWatcher>>,
+    /// número do último pedido: só ele pode instalar o watcher
+    generation: AtomicU64,
+}
 
 #[derive(Serialize, Clone)]
 struct DirChange {
     dir: String,
 }
 
-// síncronos de propósito: rodam na ordem das chamadas, então a última pasta pedida é a que fica
-// shortcut: abrir a observação roda na thread principal; mover para fora se travar em pasta de rede
+// assíncrono para pasta de rede lenta não travar a janela; a geração garante que a última pasta pedida é a que fica
 #[tauri::command]
-pub fn watch_dir(path: String, app: AppHandle, state: State<WatchState>) -> Result<(), String> {
-    let mut current = state.0.lock().unwrap_or_else(|e| e.into_inner());
-    *current = None;
+pub async fn watch_dir(path: String, app: AppHandle, state: State<'_, WatchState>) -> Result<(), String> {
+    let gen_ = state.generation.fetch_add(1, Ordering::SeqCst) + 1;
+    // solta o anterior já, para não notificar a pasta velha enquanto a nova abre
+    *state.current.lock().unwrap_or_else(|e| e.into_inner()) = None;
     let dir = path.clone();
-    *current = Some(watch(&path, move |event| {
-        let _ = app.emit(event, DirChange { dir: dir.clone() });
-    })?);
+    let watcher = tauri::async_runtime::spawn_blocking(move || {
+        watch(&path, move |event| {
+            let _ = app.emit(event, DirChange { dir: dir.clone() });
+        })
+    })
+    .await
+    .map_err(|e| format!("Falha ao observar a pasta: {e}"))??;
+    // checa e instala sob o mesmo lock: um pedido mais novo ou unwatch_dir já passou na frente
+    let mut current = state.current.lock().unwrap_or_else(|e| e.into_inner());
+    if state.generation.load(Ordering::SeqCst) == gen_ {
+        *current = Some(watcher);
+    }
     Ok(())
 }
 
 #[tauri::command]
 pub fn unwatch_dir(state: State<WatchState>) {
-    *state.0.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    state.generation.fetch_add(1, Ordering::SeqCst);
+    *state.current.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
 /// Observa só o 1º nível; para quando o watcher devolvido é solto ou a pasta some.

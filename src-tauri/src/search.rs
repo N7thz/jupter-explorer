@@ -3,9 +3,10 @@
 
 use jupter_index::{DriveState, Hit, Index, LIMIT, Request, SearchResult, current_user_sid, merge, search as find, service};
 use serde::{Deserialize, Serialize};
+use notify::{RecursiveMode, Watcher};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, RwLock};
-use std::time::{Duration, UNIX_EPOCH};
+use std::sync::{Arc, Mutex, RwLock, mpsc};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 #[derive(Serialize, Clone, PartialEq, Debug)]
@@ -152,7 +153,7 @@ fn refresh(st: &SearchState) -> IndexStatus {
     IndexStatus { service: svc, drives }
 }
 
-/// Índice local de um disco: carrega o salvo na hora e refaz a varredura em segundo plano.
+/// Índice local de um disco: carrega o salvo na hora, refaz a varredura em segundo plano e depois acompanha o disco.
 fn scan(root: &str) -> Arc<Local> {
     let file = service::index_file(root);
     let saved = Index::load(&file).ok().filter(|ix| ix.root == root).map(Arc::new);
@@ -163,19 +164,92 @@ fn scan(root: &str) -> Arc<Local> {
         cancel: AtomicBool::new(false),
     });
     let me = l.clone();
-    // shortcut: varre de novo só a cada abertura do app; observar mudanças (notify) no disco todo se o serviço não for usado
-    std::thread::spawn(move || {
+    std::thread::spawn(move || keep_fresh(&me, &file));
+    l
+}
+
+/// Mínimo entre duas varreduras do mesmo disco.
+const RESCAN_MIN: Duration = Duration::from_secs(300);
+
+fn keep_fresh(me: &Local, file: &std::path::Path) {
+    loop {
+        // o watcher abre antes da varredura: o que mudar durante ela fica na fila e é aplicado depois (aplicar de novo é inofensivo)
+        let (tx, rx) = mpsc::channel();
+        let watcher = notify::recommended_watcher(tx)
+            .and_then(|mut w| w.watch(std::path::Path::new(&me.root), RecursiveMode::Recursive).map(|_| w))
+            .ok();
+        let started = Instant::now();
         let fresh = Index::build_from_scan(&me.root, |p| {
             me.scanned.store(p.len(), Ordering::SeqCst);
             !me.cancel.load(Ordering::SeqCst)
         });
         // varredura vazia (disco sumiu no meio) não substitui o índice salvo
-        if let Some(ix) = fresh.filter(|ix| !ix.is_empty()) {
-            let _ = ix.save(&file);
-            *me.index.write().unwrap() = Some(Arc::new(ix));
+        let Some(ix) = fresh.filter(|ix| !ix.is_empty()) else { return };
+        let _ = ix.save(file);
+        *me.index.write().unwrap() = Some(Arc::new(ix));
+        // sem watcher (disco sem permissão, etc.) fica como antes: índice refeito só ao abrir o app
+        let Some(_watcher) = watcher else { return };
+        if !follow(me, &rx, started) {
+            return;
         }
-    });
-    l
+    }
+}
+
+/// Aplica as mudanças do disco a cada ~1 s. Devolve `true` quando é hora de varrer de novo, `false` se foi cancelado.
+fn follow(me: &Local, rx: &mpsc::Receiver<notify::Result<notify::Event>>, started: Instant) -> bool {
+    use notify::{EventKind, event::ModifyKind, event::RenameMode};
+    let ignore = service::index_dir().to_string_lossy().to_lowercase();
+    let mut rescan = false;
+    loop {
+        std::thread::sleep(Duration::from_secs(1));
+        if me.cancel.load(Ordering::SeqCst) {
+            return false;
+        }
+        // (caminho, é pasta, apagado)
+        let mut changes: Vec<(std::path::PathBuf, bool, bool)> = Vec::new();
+        while let Ok(ev) = rx.try_recv() {
+            // erro do watcher (estouro do buffer, disco removido): os eventos perdidos só voltam com nova varredura
+            let Ok(ev) = ev else {
+                rescan = true;
+                continue;
+            };
+            let deleted = match ev.kind {
+                EventKind::Create(_) | EventKind::Modify(ModifyKind::Name(RenameMode::To)) => false,
+                EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(RenameMode::From)) => true,
+                _ => continue, // Modify(Name(Both/Any)) não ocorre no Windows; conteúdo alterado não muda o nome
+            };
+            for p in ev.paths {
+                if p.to_string_lossy().to_lowercase().starts_with(&ignore) {
+                    continue;
+                }
+                let is_dir = !deleted && std::fs::symlink_metadata(&p).is_ok_and(|m| m.is_dir());
+                if matches!(ev.kind, EventKind::Modify(_)) && is_dir {
+                    // pasta renomeada ou movida para cá: os caminhos dos filhos mudaram
+                    rescan = true;
+                }
+                // criado e já apagado de novo: nada a indexar
+                if !deleted && std::fs::symlink_metadata(&p).is_err() {
+                    continue;
+                }
+                changes.push((p, is_dir, deleted));
+            }
+        }
+        if !changes.is_empty() {
+            let mut slot = me.index.write().unwrap();
+            if let Some(arc) = slot.as_mut().filter(|a| a.is_live()) {
+                let ix = Arc::make_mut(arc);
+                for (p, is_dir, deleted) in &changes {
+                    ix.apply_path(p, *is_dir, *deleted);
+                }
+                if ix.wasteful() {
+                    ix.compact();
+                }
+            }
+        }
+        if rescan && started.elapsed() >= RESCAN_MIN {
+            return true;
+        }
+    }
 }
 
 #[tauri::command]
@@ -208,13 +282,18 @@ pub async fn search(opts: SearchOpts, state: State<'_, SearchState>) -> Result<S
             }
         }
         let mut r = merge(results, &opts.query, Some(take));
+        let before = r.hits.len();
         // shortcut: um metadata por candidato, em série; guardar tamanho/data no índice se ficar lento
-        for h in &mut r.hits {
-            if let Ok(m) = std::fs::symlink_metadata(&h.path) {
+        // item que não existe mais (índice atrasado, filhos de pasta apagada) sai do resultado
+        r.hits.retain_mut(|h| match std::fs::symlink_metadata(&h.path) {
+            Ok(m) => {
                 h.size = (!m.is_dir()).then(|| m.len());
                 h.modified = m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64);
+                true
             }
-        }
+            Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+        });
+        r.total = r.total.saturating_sub(before - r.hits.len());
         let mut partial = false;
         if opts.filtered() {
             partial = r.total > r.hits.len();

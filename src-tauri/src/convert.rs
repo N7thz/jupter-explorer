@@ -116,7 +116,7 @@ pub async fn convert(app: AppHandle, state: State<'_, ConvertState>, job: u32, p
             };
             emit(None);
             match convert_one(Path::new(p), &to, &opts, &cancel, &emit) {
-                Ok(out) => s.outputs.push(out.to_string_lossy().into_owned()),
+                Ok(outs) => s.outputs.extend(outs.iter().map(|o| o.to_string_lossy().into_owned())),
                 Err(_) if cancel.load(Ordering::SeqCst) => s.cancelled = true,
                 Err(message) => s.errors.push(Failure { path: p.clone(), message }),
             }
@@ -164,7 +164,10 @@ fn ext_of(p: &Path) -> String {
 /// "foto.png" → "foto.webp"; se existir, "foto (2).webp", ...
 fn output_for(src: &Path, to: &str) -> PathBuf {
     let stem = src.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    let dir = src.parent().unwrap_or(Path::new("."));
+    free_name(src.parent().unwrap_or(Path::new(".")), &stem, to)
+}
+
+fn free_name(dir: &Path, stem: &str, to: &str) -> PathBuf {
     let mut out = dir.join(format!("{stem}.{to}"));
     let mut n = 2;
     while out.exists() {
@@ -174,7 +177,7 @@ fn output_for(src: &Path, to: &str) -> PathBuf {
     out
 }
 
-fn convert_one(src: &Path, to: &str, opts: &ConvertOpts, cancel: &AtomicBool, emit: &dyn Fn(Option<f64>)) -> Result<PathBuf, String> {
+fn convert_one(src: &Path, to: &str, opts: &ConvertOpts, cancel: &AtomicBool, emit: &dyn Fn(Option<f64>)) -> Result<Vec<PathBuf>, String> {
     if !src.is_file() {
         return Err("O arquivo não existe mais.".into());
     }
@@ -183,19 +186,23 @@ fn convert_one(src: &Path, to: &str, opts: &ConvertOpts, cancel: &AtomicBool, em
         return Err(format!("Não converto .{ext} para {}.", to.to_uppercase()));
     }
     let out = output_for(src, to);
+    let mut made = vec![out.clone()];
     let r = if IMAGE_IN.contains(&ext.as_str()) {
         image_to(src, &out, to, opts, cancel)
     } else if VIDEO_IN.contains(&ext.as_str()) || AUDIO_IN.contains(&ext.as_str()) {
         ffmpeg(src, &out, to, opts, cancel, emit)
     } else if SHEET_IN.contains(&ext.as_str()) && to != "pdf" {
-        sheet_to(src, &out, to)
+        made.clear();
+        sheet_to(src, &out, to, &mut made)
     } else {
         office_pdf_from(src, &out)
     };
     if r.is_err() {
-        let _ = std::fs::remove_file(&out); // não deixa saída pela metade
+        made.iter().for_each(|p| {
+            let _ = std::fs::remove_file(p); // não deixa saída pela metade
+        });
     }
-    r.map(|()| out)
+    r.map(|()| made)
 }
 
 // ---------- imagens ----------
@@ -442,26 +449,67 @@ fn parse_hms(s: &str) -> Option<f64> {
 
 // ---------- planilhas e documentos ----------
 
-fn sheet_to(src: &Path, out: &Path, to: &str) -> Result<(), String> {
+/// Planilha com uma aba: `out`. Com várias: CSV vira um arquivo por aba ("livro - Aba.csv") e JSON um objeto { "Aba": linhas }.
+/// Cada arquivo criado entra em `made`, para quem chama apagar se algo falhar no meio.
+fn sheet_to(src: &Path, out: &Path, to: &str, made: &mut Vec<PathBuf>) -> Result<(), String> {
     use calamine::{Data, Reader, open_workbook_auto};
     let mut wb = open_workbook_auto(src).map_err(|e| format!("Não consegui abrir a planilha: {e}"))?;
-    // shortcut: só a primeira aba; gerar um arquivo por aba se pedirem
-    let range = wb.worksheet_range_at(0).ok_or("A planilha não tem abas.")?.map_err(|e| e.to_string())?;
     let cell = |c: &Data| match c {
         Data::Empty => String::new(),
         c => c.to_string(),
     };
-    let rows: Vec<Vec<String>> = range.rows().map(|r| r.iter().map(cell).collect()).collect();
-    let mut f = std::io::BufWriter::new(std::fs::File::create(out).map_err(|e| e.to_string())?);
-    let w = if to == "csv" {
+    let mut sheets: Vec<(String, Vec<Vec<String>>)> = vec![];
+    for (name, range) in wb.worksheets() {
+        sheets.push((name, range.rows().map(|r| r.iter().map(cell).collect()).collect()));
+    }
+    if sheets.is_empty() {
+        return Err("A planilha não tem abas.".into());
+    }
+    let create = |p: &Path| std::fs::File::create(p).map(std::io::BufWriter::new).map_err(|e| e.to_string());
+    let fail = |e: std::io::Error| format!("Falha ao gravar: {e}");
+    if to == "csv" {
         // BOM para o Excel abrir com acentos; ";" porque o Excel em pt-BR usa vírgula decimal
         let quote = |s: &String| if s.contains([';', '"', '\n', '\r']) { format!("\"{}\"", s.replace('"', "\"\"")) } else { s.clone() };
-        f.write_all("\u{feff}".as_bytes())
-            .and_then(|()| rows.iter().try_for_each(|r| writeln!(f, "{}\r", r.iter().map(quote).collect::<Vec<_>>().join(";"))))
+        let many = sheets.len() > 1;
+        let stem = src.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        for (n, (name, rows)) in sheets.iter().enumerate() {
+            let path = if many {
+                let clean: String = name.chars().map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { '_' } else { c }).collect();
+                let clean = clean.trim_end_matches(['.', ' ']);
+                let clean = if clean.is_empty() { format!("Aba {}", n + 1) } else { clean.to_string() };
+                free_name(src.parent().unwrap_or(Path::new(".")), &format!("{stem} - {clean}"), to)
+            } else {
+                out.to_path_buf()
+            };
+            let mut f = create(&path)?;
+            made.push(path);
+            f.write_all("\u{feff}".as_bytes())
+                .and_then(|()| rows.iter().try_for_each(|r| writeln!(f, "{}\r", r.iter().map(quote).collect::<Vec<_>>().join(";"))))
+                .and_then(|()| f.flush())
+                .map_err(fail)?;
+        }
     } else {
-        serde_json::to_writer_pretty(&mut f, &rows).map_err(std::io::Error::other)
-    };
-    w.and_then(|()| f.flush()).map_err(|e| format!("Falha ao gravar: {e}"))
+        struct Book<'a>(&'a [(String, Vec<Vec<String>>)]);
+        impl serde::Serialize for Book<'_> {
+            fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+                use serde::ser::SerializeMap;
+                let mut m = s.serialize_map(Some(self.0.len()))?; // mantém a ordem das abas
+                self.0.iter().try_for_each(|(k, v)| m.serialize_entry(k, v))?;
+                m.end()
+            }
+        }
+        let mut f = create(out)?;
+        made.push(out.to_path_buf());
+        if let [(_, rows)] = sheets.as_slice() {
+            serde_json::to_writer_pretty(&mut f, rows)
+        } else {
+            serde_json::to_writer_pretty(&mut f, &Book(&sheets))
+        }
+        .map_err(std::io::Error::other)
+        .and_then(|()| f.flush())
+        .map_err(fail)?;
+    }
+    Ok(())
 }
 
 /// Exporta para PDF pelo Word, Excel ou PowerPoint via COM. Erro vazio = Office não instalado (tenta o LibreOffice).
@@ -546,11 +594,11 @@ mod tests {
         image::RgbaImage::from_pixel(40, 30, image::Rgba([200, 10, 10, 255])).save(&src).unwrap();
         let no = AtomicBool::new(false);
         for to in ["jpg", "webp", "pdf"] {
-            let out = convert_one(&src, to, &ConvertOpts::default(), &no, &|_| {}).unwrap();
+            let out = convert_one(&src, to, &ConvertOpts::default(), &no, &|_| {}).unwrap().remove(0);
             assert!(out.exists(), "{to}");
         }
         // não sobrescreve: segunda conversão vira "teste (2).jpg"
-        assert!(convert_one(&src, "jpg", &ConvertOpts::default(), &no, &|_| {}).unwrap().ends_with("teste (2).jpg"));
+        assert!(convert_one(&src, "jpg", &ConvertOpts::default(), &no, &|_| {}).unwrap()[0].ends_with("teste (2).jpg"));
         assert!(image::open(dir.join("teste.jpg")).is_ok());
         assert!(std::fs::read(dir.join("teste.pdf")).unwrap().starts_with(b"%PDF-1.4"));
         assert!(convert_one(&src, "mp4", &ConvertOpts::default(), &no, &|_| {}).is_err());
@@ -558,7 +606,7 @@ mod tests {
         let doc = dir.join("nota.txt");
         std::fs::write(&doc, "oi").unwrap();
         match convert_one(&doc, "pdf", &ConvertOpts::default(), &no, &|_| {}) {
-            Ok(out) => assert!(out.exists()),
+            Ok(out) => assert!(out[0].exists()),
             Err(e) => assert!(e.contains("Office") || e.contains("LibreOffice"), "{e}"),
         }
         std::fs::remove_dir_all(&dir).unwrap();
@@ -571,7 +619,7 @@ mod tests {
         let src = dir.join("ruido.png");
         image::RgbImage::from_fn(200, 100, |x, y| image::Rgb([(x * 37 % 256) as u8, (y * 91 % 256) as u8, ((x * y) % 256) as u8])).save(&src).unwrap();
         let no = AtomicBool::new(false);
-        let run = |to: &str, o: ConvertOpts| convert_one(&src, to, &o, &no, &|_| {}).unwrap();
+        let run = |to: &str, o: ConvertOpts| convert_one(&src, to, &o, &no, &|_| {}).unwrap().remove(0);
         let size = |p: &Path| std::fs::metadata(p).unwrap().len();
         for to in ["jpg", "avif"] {
             let low = run(to, ConvertOpts { quality: Some(10), ..Default::default() });
@@ -607,13 +655,13 @@ mod tests {
         let no = AtomicBool::new(false);
         let cut = ConvertOpts { start: Some(1.0), end: Some(3.0), height: Some(240), crf: Some(28), ..Default::default() };
         for to in ["webm", "gif"] {
-            assert!(convert_one(&src, to, &cut, &no, &|_| {}).unwrap().exists(), "{to}");
+            assert!(convert_one(&src, to, &cut, &no, &|_| {}).unwrap()[0].exists(), "{to}");
         }
         let late = ConvertOpts { start: Some(60.0), ..Default::default() };
         assert!(convert_one(&src, "webm", &late, &no, &|_| {}).is_err());
         let png = dir.join("i.png");
         image::RgbImage::from_pixel(64, 64, image::Rgb([9, 9, 9])).save(&png).unwrap();
-        let webp = convert_one(&png, "webp", &ConvertOpts { quality: Some(60), ..Default::default() }, &no, &|_| {}).unwrap();
+        let webp = convert_one(&png, "webp", &ConvertOpts { quality: Some(60), ..Default::default() }, &no, &|_| {}).unwrap().remove(0);
         assert_eq!(image::image_dimensions(webp).unwrap(), (64, 64));
         std::fs::remove_dir_all(&dir).unwrap();
     }
