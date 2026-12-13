@@ -1,5 +1,5 @@
 import { AppWindow, FileText } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { lazy, type ReactNode, Suspense, useEffect, useState } from "react";
 import { assetUrl, HEAD_MAX, listArchive, officePdf, openWith, readHead, readSheet } from "../../api/preview";
 import type { Item } from "../folder";
 import { formatCount, formatSize } from "../format";
@@ -11,6 +11,8 @@ export type MediaMeta = { dims?: string; duration?: number };
 type Props = { item: Item; onMeta: (m: MediaMeta) => void };
 
 const IMAGE_MAX = 100 * 1024 * 1024;
+const MODEL_MAX = 150 * 1024 * 1024;
+const Model = lazy(() => import("./Model"));
 
 /** O componente é remontado a cada arquivo (key no Preview), então carrega uma vez só. */
 function useLoad<T>(load: () => Promise<T>): { data?: T; error?: string } {
@@ -157,6 +159,20 @@ function Text({ item }: { item: Item }) {
   );
 }
 
+function Model3d({ item, onMeta }: Props) {
+  const [error, setError] = useState("");
+  if (item.ext === "blend") return <Msg item={item}>Sem prévia para arquivos .blend<OpenWith path={item.path} /></Msg>;
+  if (item.size > MODEL_MAX) return <Msg item={item}>Modelo grande demais para a prévia ({formatSize(item.size)}).</Msg>;
+  if (error) return <Msg item={item}>{error}</Msg>;
+  return (
+    <Wait item={item} load={() => assetUrl(item.path)}>{(url) => (
+      <Suspense fallback={<Msg item={item}>Carregando…</Msg>}>
+        <Model url={url} ext={item.ext} onMeta={(dims) => onMeta({ dims })} onError={setError} />
+      </Suspense>
+    )}</Wait>
+  );
+}
+
 function Hex({ item }: { item: Item }) {
   return <Wait item={item} load={() => readHead(item.path, 4096)}>{(b) => <pre className="pv-code" tabIndex={0}>{hexDump(b)}</pre>}</Wait>;
 }
@@ -245,6 +261,7 @@ export function Media({ item, onMeta }: Props) {
     case "text": case "code": return <Text item={item} />;
     case "sheet": return <Spreadsheet item={item} />;
     case "archive": return <Compressed item={item} />;
+    case "model": return <Model3d item={item} onMeta={onMeta} />;
     default: return <Hex item={item} />;
   }
 }

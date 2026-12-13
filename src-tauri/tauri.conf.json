@@ -29,7 +29,7 @@
         "media-src": "'self' asset: http://asset.localhost blob:",
         "frame-src": "asset: http://asset.localhost",
         "font-src": "'self' data:",
-        "connect-src": "ipc: http://ipc.localhost",
+        "connect-src": "ipc: http://ipc.localhost asset: http://asset.localhost blob: data:",
         "object-src": "'none'",
         "base-uri": "'none'"
       },
