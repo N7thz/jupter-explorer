@@ -11,6 +11,7 @@ import { formatCount } from "./format";
 import { LABEL, useTargets } from "./Preview";
 import { QuickItems, type QuickActions } from "./Quick";
 import { TagMenu } from "./TagViews";
+import { virtualOf } from "./saved";
 
 const I = { size: 16, strokeWidth: 1.5, "aria-hidden": true } as const;
 
@@ -94,10 +95,10 @@ export function ItemMenu({ items, folder, all, a }: { items: Item[]; folder: str
     <MenuContent className="menu">
       {!items.length ? (
         <>
-          <Act icon={<FolderPlus {...I} />} label="Nova pasta" onSelect={() => a.newFolder(folder)} />
+          {!virtualOf(folder) && <Act icon={<FolderPlus {...I} />} label="Nova pasta" onSelect={() => a.newFolder(folder)} />}
           <Act icon={<RotateCw {...I} />} label="Atualizar" onSelect={a.reload} />
           <Act icon={<PlusSquare {...I} />} label="Abrir em nova aba" onSelect={() => a.openInNewTab(folder)} />
-          {a.paste && <Act icon={<ClipboardPaste {...I} />} label="Colar" onSelect={() => a.paste!(folder)} />}
+          {a.paste && !virtualOf(folder) && <Act icon={<ClipboardPaste {...I} />} label="Colar" onSelect={() => a.paste!(folder)} />}
           <Act icon={<Copy {...I} />} label="Copiar caminho da pasta" onSelect={() => copy(folder)} />
           <Act icon={<SquareTerminal {...I} />} label="Abrir terminal aqui" onSelect={() => run(openTerminal(folder))} />
           <FolderConvert all={all} a={a} />

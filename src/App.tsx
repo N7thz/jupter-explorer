@@ -12,6 +12,7 @@ import { useQuick } from "./shell/Quick";
 import { useLayout } from "./shell/columns";
 import { groupItems } from "./shell/groups";
 import { RecycleBin } from "./shell/RecycleBin";
+import { virtualOf } from "./shell/saved";
 import { Settings } from "./shell/Settings";
 import { UpdateStrip } from "./shell/Update";
 import { useConvert } from "./shell/Convert";
@@ -237,7 +238,8 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
       .catch((e) => ops.notify("Não deu para abrir a janela", String(e)));
   };
 
-  // ações do Ctrl+K com ">"
+  // ações do Ctrl+K com ">"; pasta virtual (etiqueta:, busca:) não tem Nova pasta nem Colar
+  const virtual = !!virtualOf(path);
   const commands: SearchCommand[] = [
     { id: "tab", label: "Nova aba", hint: "Ctrl+T", run: () => upd((s) => T.open(s, home)) },
     { id: "close", label: "Fechar aba", hint: "Ctrl+W", run: () => upd((s) => T.close(s, tab.id, home)) },
@@ -246,7 +248,7 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
     { id: "dual", label: dual.on ? "Voltar a um painel" : "Dois painéis", hint: "F3", keywords: "dividir lado a lado copiar mover", run: dual.toggle },
     { id: "preview", label: previewOn ? "Esconder a prévia" : "Mostrar a prévia", hint: "Ctrl+P", run: () => setPreviewOn((v) => !v) },
     { id: "reload", label: "Atualizar a pasta", hint: "F5", run: folder.reload },
-    { id: "new-folder", label: "Nova pasta", hint: "Ctrl+Shift+N", keywords: "criar", run: () => ops.newFolder(path) },
+    ...(virtual ? [] : [{ id: "new-folder", label: "Nova pasta", hint: "Ctrl+Shift+N", keywords: "criar", run: () => ops.newFolder(path) }]),
     { id: "hidden", label: showHidden ? "Esconder itens ocultos" : "Mostrar itens ocultos", hint: "Ctrl+H", keywords: "sistema", run: () => setShowHidden((v) => !v) },
     { id: "up", label: "Pasta acima", hint: "Alt+↑", keywords: "subir", run: nav.up },
     { id: "undo", label: "Desfazer a última operação", hint: "Ctrl+Z", run: ops.undo },
@@ -257,7 +259,7 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
       run: () => setDefaultExplorer(!isDefault)
         .then((on) => { setIsDefault(on); ops.notify(on ? "Pastas, discos e Win+E agora abrem no Jupter" : "Pastas voltam a abrir no Explorer do Windows"); })
         .catch((e) => ops.notify("Não deu para trocar o explorador padrão", String(e))) },
-    ...(ops.clip ? [{ id: "paste", label: `Colar ${ops.clip.paths.length} ${ops.clip.paths.length === 1 ? "item" : "itens"} aqui`, hint: "Ctrl+V", run: () => ops.paste(path) }] : []),
+    ...(ops.clip && !virtual ? [{ id: "paste", label: `Colar ${ops.clip.paths.length} ${ops.clip.paths.length === 1 ? "item" : "itens"} aqui`, hint: "Ctrl+V", run: () => ops.paste(path) }] : []),
     ...(known ? ([["home", "Início", known.home], ["downloads", "Downloads", known.downloads], ["documents", "Documentos", known.documents], ["desktop", "Área de trabalho", known.desktop]] as const)
       .map(([id, name, p]) => ({ id: `go-${id}`, label: `Ir para ${name}`, keywords: "abrir pasta", run: () => nav.go(p) })) : []),
     ...drives.map((d) => ({ id: `drive-${d.root}`, label: `Ir para o disco ${d.root.replace(/\\$/, "")}${d.label ? ` (${d.label})` : ""}`, keywords: "disco unidade", run: () => nav.go(d.root) })),

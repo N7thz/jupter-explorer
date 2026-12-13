@@ -4,6 +4,7 @@ import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@ui-sdk/reac
 import { AlertTriangle, Check, LoaderCircle, X } from "lucide-react";
 import { cancelTransfer, compress, createFolder, extract, type Moved, type OpSummary, type OpsProgress, renameItem, restoreItems, transfer, trashItems } from "../api/fileops";
 import type { Item } from "./folder";
+import { virtualOf } from "./saved";
 import { formatCount } from "./format";
 import { applyRule, batchProblem, nameProblem, type Rule } from "./renameRule";
 import { recycleFind, recycleRestore } from "../api/organize";
@@ -175,7 +176,7 @@ export function useOps(onReveal: (path: string) => void) {
     cut: (paths: string[]) => paths.length && setClip({ paths, mode: "move" }),
     /** cola na pasta; mover vários pede confirmação */
     paste: (dest: string) => {
-      if (!clip || busy) return;
+      if (!clip || busy || virtualOf(dest)) return; // pasta virtual (etiqueta:, busca:) não recebe itens
       if (clip.mode === "move" && clip.paths.length > 1) { setAsk({ kind: "move", paths: clip.paths, dest }); return; }
       const c = clip;
       run(c.mode === "copy" ? `Copiando para ${nameOf(dest)}` : `Movendo para ${nameOf(dest)}`, c.paths, dest, c.mode)
@@ -183,7 +184,7 @@ export function useOps(onReveal: (path: string) => void) {
     },
     /** copia ou move direto para outra pasta (F5/F6 nos dois painéis); mover vários pede confirmação */
     send: (paths: string[], dest: string, mode: "copy" | "move") => {
-      if (!paths.length || busy) return;
+      if (!paths.length || busy || virtualOf(dest)) return;
       if (mode === "move" && paths.length > 1) { setAsk({ kind: "move", paths, dest }); return; }
       run(mode === "copy" ? `Copiando para ${nameOf(dest)}` : `Movendo para ${nameOf(dest)}`, paths, dest, mode);
     },
@@ -195,6 +196,7 @@ export function useOps(onReveal: (path: string) => void) {
     rename: (items: Item[]) => { if (items.length && !busy) setAsk({ kind: "rename", items }); },
     /** cria "Nova pasta" e já abre o renomear dela (Ctrl+Z manda para a Lixeira) */
     newFolder: async (dir: string) => {
+      if (virtualOf(dir)) return;
       try {
         const p = await createFolder(dir);
         history.current = [...history.current.slice(-19), { kind: "copy", made: [p] }];

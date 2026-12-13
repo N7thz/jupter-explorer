@@ -11,7 +11,8 @@ import { extOf, formatCount, formatSize, splitName } from "./format";
 import { KIND_LABEL, KindIcon } from "./icons";
 import { ItemMenu, type MenuActions } from "./ItemMenu";
 import { Thumb } from "./preview/Thumb";
-import { TagDots } from "./TagViews";
+import { TagDots, VirtualCrumb } from "./TagViews";
+import { virtualOf } from "./saved";
 import { QuickLook } from "./QuickLook";
 import type { Mods, Selection } from "./selection";
 import { Miller } from "./Miller";
@@ -236,7 +237,7 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
         ) : (
         <nav className="crumbs" aria-label="Caminho" title="Clique no espaço livre (ou Ctrl+L) para digitar um caminho"
           onClick={(e) => { if (e.target === e.currentTarget) setTyping(path); }}>
-          {crumbsOf(path).map(([name, to], i, all) => (
+          {virtualOf(path) ? <VirtualCrumb path={path} /> : crumbsOf(path).map(([name, to], i, all) => (
             <span key={to} className="crumb">
               {i > 0 && <CrumbMenu dir={all[i - 1][1]} next={to} onGo={nav.go} />}
               <button title={name} onClick={() => nav.go(to)} onAuxClick={(e) => { if (e.button === 1) nav.openInNewTab(to); }}>{name}</button>

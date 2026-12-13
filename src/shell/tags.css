@@ -11,3 +11,4 @@
 .nav.tagedit input { flex: 1; min-width: 0; height: 24px; padding: 0 var(--s2); border: 1px solid var(--accent-line); border-radius: 4px; background: var(--panel); color: var(--text); font: inherit; outline: none; }
 .search .savebar { display: flex; gap: var(--s1); align-items: center; margin-left: auto; }
 .search .savebar input { width: 160px; height: 24px; padding: 0 var(--s2); border: 1px solid var(--accent-line); border-radius: var(--r-pill); background: var(--panel); color: var(--text); font: inherit; font-size: var(--text-xs); outline: none; }
+.crumbs .vcrumb { display: inline-flex; align-items: center; gap: 6px; }

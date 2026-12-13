@@ -2,8 +2,8 @@
 import { useState, useSyncExternalStore } from "react";
 import { Check, ChevronRight, Pencil, Search, X } from "lucide-react";
 import { MenuCheckboxItem, MenuItemIcon, MenuItemIndicator, MenuSub, MenuSubContent, MenuSubTrigger } from "@ui-sdk/react/menu";
-import { savedPath, searches, tagPath } from "./saved";
-import { type Color, COLORS, HEX, nameOf, tags, tagsOf, withColor } from "./tags";
+import { savedPath, searches, tagPath, virtualOf } from "./saved";
+import { type Color, colorByName, COLORS, HEX, nameOf, tags, tagsOf, withColor } from "./tags";
 import { formatCount } from "./format";
 import "./tags.css";
 
@@ -17,6 +17,21 @@ export function TagDots({ path }: { path: string }) {
   const cs = tagsOf(s, path);
   if (!cs.length) return null;
   return <span className="tagdots" title={cs.map((c) => nameOf(s, c)).join(", ")} aria-label={`Etiquetas: ${cs.map((c) => nameOf(s, c)).join(", ")}`}>{cs.map((c) => <Dot key={c} c={c} />)}</span>;
+}
+
+/** Migalha das pastas virtuais: bolinha + nome da etiqueta, lupa + nome da busca salva, no lugar do caminho cru. */
+export function VirtualCrumb({ path }: { path: string }) {
+  const s = useTags();
+  const v = virtualOf(path)!;
+  const c = v.kind === "etiqueta" ? colorByName(s, v.name) : undefined;
+  const label = c ? nameOf(s, c) : v.name;
+  return (
+    <span className="crumb">
+      <button className="vcrumb" title={v.kind === "etiqueta" ? `Itens com a etiqueta ${label}` : `Busca salva ${label}`}>
+        {c ? <Dot c={c} /> : <Search size={14} strokeWidth={1.5} aria-hidden />}{label}
+      </button>
+    </span>
+  );
 }
 
 /** Submenu "Etiquetas" do clique direito: liga/desliga a cor nos itens marcados. */
