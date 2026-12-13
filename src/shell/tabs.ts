@@ -28,6 +28,14 @@ export function open(s: TabsState, path: string, background = false): TabsState 
   return { tabs, active: background ? s.active : t.id };
 }
 
+/** Cópia da aba (com o histórico) logo depois dela, já ativa. */
+export function duplicate(s: TabsState, id: string): TabsState {
+  const i = s.tabs.findIndex((t) => t.id === id);
+  if (i < 0) return s;
+  const t = { ...newTab(""), hist: { ...s.tabs[i].hist, list: [...s.tabs[i].hist.list] } };
+  return { tabs: [...s.tabs.slice(0, i + 1), t, ...s.tabs.slice(i + 1)], active: t.id };
+}
+
 /** Fecha a aba; a vizinha da direita (ou da esquerda) assume. A última aba nunca fecha: volta para `home`. */
 export function close(s: TabsState, id: string, home: string): TabsState {
   const i = s.tabs.findIndex((t) => t.id === id);

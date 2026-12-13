@@ -4,12 +4,14 @@ import { AlertCircle, AlertTriangle, ArrowDownUp, Check, ArrowUp, FolderX, Lock,
 import { Menu, MenuCheckboxItem, MenuContent, MenuContextTrigger, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger } from "@ui-sdk/react/menu";
 import { dragOut } from "../api/system";
 import { extraText, type Layout, useProps, ViewMenu } from "./columns";
+import { CrumbMenu } from "./CrumbMenu";
 import { crumbsOf, type Item, type Sort, type SortCol } from "./folder";
 import { groupRows } from "./groups";
 import { extOf, formatCount, formatSize, splitName } from "./format";
 import { KIND_LABEL, KindIcon } from "./icons";
 import { ItemMenu, type MenuActions } from "./ItemMenu";
 import { Thumb } from "./preview/Thumb";
+import { QuickLook } from "./QuickLook";
 import type { Mods, Selection } from "./selection";
 import { load, save } from "./store";
 import type { useFolder } from "./useFolder";
@@ -120,6 +122,8 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
   const addr = useRef<HTMLInputElement>(null);
   useEffect(() => { if (typing !== null) addr.current?.select(); }, [typing !== null]);
   useEffect(() => setTyping(null), [path]);
+  const [look, setLook] = useState(false); // Quick Look (Espaço)
+  useEffect(() => setLook(false), [path]);
   const submitAddr = () => {
     const p = (typing ?? "").trim().replace(/^"(.*)"$/, "$1").replace(/\//g, "\\");
     setTyping(null);
@@ -152,6 +156,7 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
       // Shift estende; Ctrl só move o cursor (Ctrl+Espaço marca), como no Explorer
       onPick(it.path, { shift: e.shiftKey, cursorOnly: e.ctrlKey && !e.shiftKey });
     } else if (k === " " && e.ctrlKey && items[cursor]) onPick(items[cursor].path, { ctrl: true });
+    else if (k === " " && items[cursor]) setLook(true);
     else if (k.toLowerCase() === "a" && e.ctrlKey) onSelectAll();
     else if (k.toLowerCase() === "c" && e.ctrlKey && !e.shiftKey) actions.copyItems(chosen().map((i) => i.path));
     else if (k.toLowerCase() === "x" && e.ctrlKey) actions.cut(chosen().map((i) => i.path));
@@ -220,10 +225,11 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
         ) : (
         <nav className="crumbs" aria-label="Caminho" title="Clique no espaço livre (ou Ctrl+L) para digitar um caminho"
           onClick={(e) => { if (e.target === e.currentTarget) setTyping(path); }}>
-          {crumbsOf(path).map(([name, to], i) => (
+          {crumbsOf(path).map(([name, to], i, all) => (
             <span key={to} className="crumb">
-              {i > 0 && <span className="sep"><ChevronRight size={12} strokeWidth={1.5} aria-hidden /></span>}
+              {i > 0 && <CrumbMenu dir={all[i - 1][1]} next={to} onGo={nav.go} />}
               <button title={name} onClick={() => nav.go(to)} onAuxClick={(e) => { if (e.button === 1) nav.openInNewTab(to); }}>{name}</button>
+              {i === all.length - 1 && <CrumbMenu dir={to} onGo={nav.go} />}
             </span>
           ))}
         </nav>
@@ -379,6 +385,7 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
       </MenuContextTrigger>
       <ItemMenu items={ctxItems} folder={path} all={items} a={menu} />
       </Menu>
+      {look && items[cursor] && <QuickLook items={items} index={cursor} onMove={(p) => onPick(p)} onOpen={open} onClose={() => setLook(false)} />}
 
       <div className="status">
         <span>{loading ? "Lendo…" : query ? `${formatCount(items.length)} de ${formatCount(total)} itens` : `${formatCount(total)} itens`}</span>

@@ -1,8 +1,11 @@
-import { Disc, Download, HardDrive, Home, Network, Search, Usb, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ChevronRight, Disc, Download, HardDrive, Home, Network, Search, Usb, X } from "lucide-react";
 import type { Drive } from "../api/system";
 import { kindOf, nameOf } from "./folder";
+import { FolderTree } from "./FolderTree";
 import { formatSize } from "./format";
 import { KindIcon } from "./icons";
+import { load, save } from "./store";
 
 const I = { size: 16, strokeWidth: 1.5, "aria-hidden": true } as const;
 const DRIVE_ICON = { fixed: HardDrive, removable: Usb, network: Network, cdrom: Disc, other: HardDrive } as const;
@@ -19,12 +22,18 @@ type Props = {
   onRecent: (path: string) => void;
   onUnpin: (path: string) => void;
   onSearch: () => void;
+  /** clique do meio na árvore */
+  onNewTab?: (path: string) => void;
 };
 
 const sameDir = (a: string, b: string) => a.replace(/\\+$/, "").toLowerCase() === b.replace(/\\+$/, "").toLowerCase();
+const driveName = (d: Drive) => { const letter = d.root.replace(/\\$/, ""); return d.label ? `${d.label} (${letter})` : letter; };
+const driveIcon = (d: Drive) => { const Icon = DRIVE_ICON[d.kind]; return <Icon {...I} />; };
 const extOfName = (n: string) => (n.includes(".") ? n.split(".").pop()!.toLowerCase() : "");
 
-export function Sidebar({ current, known, pinned, recent, drives, onGo, onRecent, onUnpin, onSearch }: Props) {
+export function Sidebar({ current, known, pinned, recent, drives, onGo, onRecent, onUnpin, onSearch, onNewTab }: Props) {
+  const [treeOpen, setTreeOpen] = useState(() => load<boolean>("tree", true));
+  useEffect(() => save("tree", treeOpen), [treeOpen]);
   const label = (p: string) =>
     !known ? nameOf(p)
     : sameDir(p, known.home) ? "Início"
@@ -59,18 +68,22 @@ export function Sidebar({ current, known, pinned, recent, drives, onGo, onRecent
 
       <div className="sec">Discos</div>
       {drives.map((d) => {
-        const Icon = DRIVE_ICON[d.kind];
         const used = d.total ? Math.round(((d.total - d.free) / d.total) * 100) : 0;
-        const letter = d.root.replace(/\\$/, "");
         return (
           <button key={d.root} className={`drive${sameDir(d.root, current) ? " on" : ""}`} title={d.root} onClick={() => onGo(d.root)}>
-            <Icon {...I} />
-            <span>{d.label ? `${d.label} (${letter})` : letter}</span>
+            {driveIcon(d)}
+            <span>{driveName(d)}</span>
             {d.total > 0 && <span className={`meter${used >= 90 ? " warn" : ""}`}><i style={{ width: `${used}%` }} /></span>}
             <small>{d.total > 0 ? `${formatSize(d.free)} livres de ${formatSize(d.total)}` : "Sem mídia"}</small>
           </button>
         );
       })}
+
+      <button className={`sec sec-tog${treeOpen ? " open" : ""}`} aria-expanded={treeOpen} onClick={() => setTreeOpen((o) => !o)}>
+        Pastas<ChevronRight size={12} strokeWidth={1.5} aria-hidden />
+      </button>
+      {treeOpen && <FolderTree current={current} onGo={onGo} onNewTab={onNewTab}
+        roots={drives.map((d) => ({ path: d.root, name: driveName(d), icon: driveIcon(d) }))} />}
     </aside>
   );
 }

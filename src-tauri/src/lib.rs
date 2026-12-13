@@ -3,6 +3,7 @@ mod dragout;
 mod drives;
 mod fileops;
 mod fs;
+mod nav;
 mod preview;
 mod quick;
 mod search;
@@ -28,12 +29,21 @@ pub fn run() {
         .manage(search::SearchState::default())
         .manage(convert::ConvertState::default())
         .manage(fileops::OpsState::default())
+        // janela fechada (aba arrastada para fora): para de observar a pasta dela
+        .on_window_event(|w, e| {
+            if let tauri::WindowEvent::Destroyed = e {
+                use tauri::Manager;
+                w.state::<watch::WatchState>().forget(w.label());
+            }
+        })
         .setup(|app| {
             search::start(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             fs::list_dir,
+            nav::expand_path,
+            nav::open_terminal,
             drives::list_drives,
             drives::known_folders,
             drives::open_path,

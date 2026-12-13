@@ -1,6 +1,6 @@
 /// <reference types="bun" />
 import { expect, test } from "bun:test";
-import { activeTab, back, close, cycle, forward, fromSaved, go, open, pathOf, toSaved } from "./tabs";
+import { activeTab, back, close, cycle, duplicate, forward, fromSaved, go, open, pathOf, toSaved } from "./tabs";
 
 const H = "C:\\Users\\PC";
 
@@ -38,4 +38,15 @@ test("salva e restaura caminhos e a aba ativa", () => {
   expect(toSaved(s)).toEqual({ paths: ["D:\\", "E:\\"], active: 1 });
   const r = fromSaved({ paths: ["D:\\", "E:\\"], active: 1 }, H);
   expect(pathOf(activeTab(r))).toBe("E:\\");
+});
+
+test("duplicar copia o histórico sem ligar as duas abas", () => {
+  let s = go(fromSaved({ paths: [H, "E:\\"], active: 0 }, H), "D:\\");
+  const orig = activeTab(s).id;
+  s = duplicate(s, orig);
+  expect(s.tabs.map(pathOf)).toEqual(["D:\\", "D:\\", "E:\\"]);
+  expect(s.active).not.toBe(orig);
+  s = back(s);
+  expect(pathOf(activeTab(s))).toBe(H);
+  expect(pathOf(s.tabs[0])).toBe("D:\\");
 });

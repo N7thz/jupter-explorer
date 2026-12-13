@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Tabs, TabsIndicator, TabsList, TabsTab } from "@ui-sdk/react/tabs";
-import { Copy, HardDrive, Minus, Plus, Square, X } from "lucide-react";
+import { Menu, MenuContent, MenuContextTrigger, MenuItem, MenuItemIcon, MenuSeparator } from "@ui-sdk/react/menu";
+import { AppWindow, Copy, CopyPlus, HardDrive, Minus, Plus, Square, X } from "lucide-react";
 import { crumbsOf, nameOf } from "./shell/folder";
 import { KindIcon } from "./shell/icons";
 import { pathOf, type TabsState } from "./shell/tabs";
+import "./shell/nav.css";
 
 const win = getCurrentWindow();
 const I = { strokeWidth: 1.5, "aria-hidden": true } as const;
@@ -14,11 +16,14 @@ type Props = {
   onActivate: (id: string) => void;
   onClose: (id: string) => void;
   onNew: () => void;
+  onDuplicate: (id: string) => void;
+  /** aba solta fora da janela (ou "Abrir em nova janela"): x/y na tela, se veio de arrasto */
+  onDetach: (id: string, x?: number, y?: number) => void;
 };
 
 const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-export function TitleBar({ tabs, onActivate, onClose: closeNow, onNew }: Props) {
+export function TitleBar({ tabs, onActivate, onClose: closeNow, onNew, onDuplicate, onDetach }: Props) {
   const [maximized, setMaximized] = useState(false);
   const [closing, setClosing] = useState<string[]>([]);
   // a aba encolhe antes de sumir; com "reduzir animações" fecha na hora
@@ -28,6 +33,21 @@ export function TitleBar({ tabs, onActivate, onClose: closeNow, onNew }: Props) 
     setTimeout(() => { setClosing((c) => c.filter((x) => x !== id)); closeNow(id); }, 140);
   };
 
+  // arrastar a aba para fora da janela: o WebView continua recebendo o mouse até soltar o botão
+  const dragging = useRef<string | null>(null);
+  const detach = useRef(onDetach);
+  detach.current = onDetach;
+  useEffect(() => {
+    const up = (e: PointerEvent) => {
+      const id = dragging.current;
+      dragging.current = null;
+      if (id && (e.clientX < 0 || e.clientY < 0 || e.clientX > innerWidth || e.clientY > innerHeight)) detach.current(id, e.screenX, e.screenY);
+    };
+    window.addEventListener("pointerup", up);
+    return () => window.removeEventListener("pointerup", up);
+  }, []);
+  const [menuFor, setMenuFor] = useState<string | null>(null);
+
   useEffect(() => {
     win.isMaximized().then(setMaximized);
     const off = win.onResized(() => win.isMaximized().then(setMaximized));
@@ -36,13 +56,16 @@ export function TitleBar({ tabs, onActivate, onClose: closeNow, onNew }: Props) 
 
   return (
     <header className="top" data-tauri-drag-region>
+      <Menu>
+      <MenuContextTrigger className="tabctx" onContextMenuCapture={(e) => setMenuFor((e.target as HTMLElement).closest<HTMLElement>("[data-tab]")?.dataset.tab ?? null)}>
       <Tabs value={tabs.active} onValueChange={(v) => onActivate(String(v))}>
         <TabsList aria-label="Pastas abertas" className="tabs">
           {tabs.tabs.map((t) => {
             const p = pathOf(t);
             const isRoot = crumbsOf(p).length === 1;
             return (
-              <TabsTab key={t.id} value={t.id} className={`tab${closing.includes(t.id) ? " closing" : ""}`} title={p}
+              <TabsTab key={t.id} value={t.id} className={`tab${closing.includes(t.id) ? " closing" : ""}`} title={p} data-tab={t.id}
+                onPointerDown={(e) => { if (e.button === 0) dragging.current = t.id; }}
                 onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); onClose(t.id); } }}>
                 {isRoot ? <HardDrive size={16} {...I} /> : <KindIcon kind="folder" />}
                 <span>{nameOf(p)}</span>
@@ -57,6 +80,16 @@ export function TitleBar({ tabs, onActivate, onClose: closeNow, onNew }: Props) 
           <TabsIndicator className="tab-ink" />
         </TabsList>
       </Tabs>
+      </MenuContextTrigger>
+      <MenuContent className="menu">
+        {menuFor ? <>
+          <MenuItem className="mi" onSelect={() => onDuplicate(menuFor)}><MenuItemIcon><CopyPlus size={16} {...I} /></MenuItemIcon>Duplicar aba</MenuItem>
+          <MenuItem className="mi" onSelect={() => onDetach(menuFor)}><MenuItemIcon><AppWindow size={16} {...I} /></MenuItemIcon>Abrir em nova janela</MenuItem>
+          <MenuSeparator className="msep" />
+          <MenuItem className="mi" onSelect={() => onClose(menuFor)}><MenuItemIcon><X size={16} {...I} /></MenuItemIcon>Fechar aba</MenuItem>
+        </> : <MenuItem className="mi" onSelect={onNew}><MenuItemIcon><Plus size={16} {...I} /></MenuItemIcon>Nova aba</MenuItem>}
+      </MenuContent>
+      </Menu>
       <button className="newtab" aria-label="Nova aba (Ctrl+T)" onClick={onNew}><Plus size={16} {...I} /></button>
       <div className="drag" data-tauri-drag-region />
       <div className="winctl">

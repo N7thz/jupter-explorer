@@ -18,6 +18,8 @@ import { type Known, Sidebar } from "./shell/Sidebar";
 import { load, save } from "./shell/store";
 import * as T from "./shell/tabs";
 import { useFolder } from "./shell/useFolder";
+import { isMainWindow, openWindow, windowFolder } from "./shell/windows";
+import { expandPath } from "./api/nav";
 
 const RECENT_MAX = 8;
 const PREFS_MAX = 500;
@@ -28,6 +30,7 @@ const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 export default function App() {
   const [known, setKnown] = useState<Known | null>(null);
   const [tabs, setTabs] = useState<T.TabsState | null>(() => {
+    if (windowFolder) return T.fromSaved(null, windowFolder); // janela de uma aba arrastada para fora
     const saved = load<{ paths: string[]; active: number } | null>("tabs", null);
     return saved?.paths?.length ? T.fromSaved(saved, saved.paths[0]) : null;
   });
@@ -44,7 +47,7 @@ export default function App() {
     }).catch(() => setTabs((t) => t ?? T.fromSaved(null, "C:\\")));
   }, []);
 
-  useEffect(() => { if (tabs) save("tabs", T.toSaved(tabs)); }, [tabs]);
+  useEffect(() => { if (tabs && isMainWindow) save("tabs", T.toSaved(tabs)); }, [tabs]);
   useEffect(() => { if (pinned) save("pinned", pinned); }, [pinned]);
   useEffect(() => save("recent", recent), [recent]);
 
@@ -116,6 +119,7 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
   const [isDefault, setIsDefault] = useState(false);
   useEffect(() => {
     defaultExplorerState().then(setIsDefault).catch(() => {});
+    if (!isMainWindow) return;
     startupFolder().then((p) => { if (p) upd((s) => T.open(s, p)); }).catch(() => {});
     const un = listen<string | null>("open-folder", (e) => upd((s) => T.open(s, e.payload ?? home)));
     return () => { un.then((f) => f()); };
@@ -173,7 +177,7 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
     up: () => { const p = parentOf(path); if (p) upd((s) => T.go(s, p)); },
     go: (p) => upd((s) => T.go(s, p)),
     // caminho digitado: pasta abre; arquivo abre a pasta dele com ele selecionado
-    goTyped: (p) => listDir(p).then(() => upd((s) => T.go(s, p)), (e) => (String(e).startsWith("Não é uma pasta") ? reveal(p) : upd((s) => T.go(s, p)))),
+    goTyped: (typed) => expandPath(typed).catch(() => typed).then((p) => listDir(p).then(() => upd((s) => T.go(s, p)), (e) => (String(e).startsWith("Não é uma pasta") ? reveal(p) : upd((s) => T.go(s, p))))),
     openInNewTab: (p) => upd((s) => T.open(s, p, true)),
     openFile,
   };
@@ -218,10 +222,21 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
   const isPinned = (p: string) => pinned.some((x) => same(x, p));
   const togglePin = (p: string) => setPinned((x) => (isPinned(p) ? (x ?? []).filter((y) => !same(y, p)) : [...(x ?? []), p]));
 
+  // aba numa janela nova; arrastada para fora (com x/y) ela sai desta, a não ser que seja a única
+  const detachTab = (id: string, x?: number, y?: number) => {
+    const t = tabs.tabs.find((t) => t.id === id);
+    if (!t || (x != null && tabs.tabs.length < 2)) return;
+    openWindow(T.pathOf(t), x, y)
+      .then(() => { if (x != null) upd((s) => T.close(s, id, home)); })
+      .catch((e) => ops.notify("Não deu para abrir a janela", String(e)));
+  };
+
   // ações do Ctrl+K com ">"
   const commands: SearchCommand[] = [
     { id: "tab", label: "Nova aba", hint: "Ctrl+T", run: () => upd((s) => T.open(s, home)) },
     { id: "close", label: "Fechar aba", hint: "Ctrl+W", run: () => upd((s) => T.close(s, tab.id, home)) },
+    { id: "dup-tab", label: "Duplicar aba", keywords: "copiar", run: () => upd((s) => T.duplicate(s, tab.id)) },
+    { id: "new-window", label: "Nova janela", keywords: "abrir", run: () => detachTab(tab.id) },
     { id: "preview", label: previewOn ? "Esconder a prévia" : "Mostrar a prévia", hint: "Ctrl+P", run: () => setPreviewOn((v) => !v) },
     { id: "reload", label: "Atualizar a pasta", hint: "F5", run: folder.reload },
     { id: "new-folder", label: "Nova pasta", hint: "Ctrl+Shift+N", keywords: "criar", run: () => ops.newFolder(path) },
@@ -246,11 +261,12 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
         onGo={nav.go}
         onRecent={reveal}
         onUnpin={(p) => setPinned((x) => (x ?? []).filter((y) => !same(y, p)))}
-        onSearch={() => setSearching(true)} />
+        onSearch={() => setSearching(true)} onNewTab={nav.openInNewTab} />
       <TitleBar tabs={tabs}
         onActivate={(id) => upd((s) => ({ ...s, active: id }))}
         onClose={(id) => upd((s) => T.close(s, id, home))}
-        onNew={() => upd((s) => T.open(s, home))} />
+        onNew={() => upd((s) => T.open(s, home))}
+        onDuplicate={(id) => upd((s) => T.duplicate(s, id))} onDetach={detachTab} />
       <Main folder={folder} nav={nav} unplugged={unplugged} items={items} total={sorted.length} sort={sort} onSort={setSort}
         sel={sel} onPick={onPick} onSelectAll={() => setSel((s) => selectAll(s, paths))}
         query={query} onQuery={setQuery} errors={conv.errors}

@@ -1,6 +1,7 @@
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use serde::Serialize;
 use std::{
+    collections::HashMap,
     path::PathBuf,
     sync::{
         Mutex,
@@ -10,17 +11,25 @@ use std::{
     thread,
     time::Duration,
 };
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, State, Window};
 
 const DEBOUNCE: Duration = Duration::from_millis(150);
 // renomear a própria pasta ou retirar o pendrive pode não gerar evento nenhum
 const POLL: Duration = Duration::from_secs(1);
 
+/// Um watcher por janela (cada uma mostra a sua pasta).
 #[derive(Default)]
 pub struct WatchState {
-    current: Mutex<Option<RecommendedWatcher>>,
-    /// número do último pedido: só ele pode instalar o watcher
+    /// rótulo da janela → número do último pedido dela (só ele pode instalar) e o watcher
+    current: Mutex<HashMap<String, (u64, Option<RecommendedWatcher>)>>,
     generation: AtomicU64,
+}
+
+impl WatchState {
+    /// janela fechada: para de observar a pasta dela
+    pub fn forget(&self, label: &str) {
+        self.current.lock().unwrap_or_else(|e| e.into_inner()).remove(label);
+    }
 }
 
 #[derive(Serialize, Clone)]
@@ -30,10 +39,11 @@ struct DirChange {
 
 // assíncrono para pasta de rede lenta não travar a janela; a geração garante que a última pasta pedida é a que fica
 #[tauri::command]
-pub async fn watch_dir(path: String, app: AppHandle, state: State<'_, WatchState>) -> Result<(), String> {
+pub async fn watch_dir(path: String, app: AppHandle, window: Window, state: State<'_, WatchState>) -> Result<(), String> {
     let gen_ = state.generation.fetch_add(1, Ordering::SeqCst) + 1;
+    let label = window.label().to_string();
     // solta o anterior já, para não notificar a pasta velha enquanto a nova abre
-    *state.current.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    state.current.lock().unwrap_or_else(|e| e.into_inner()).insert(label.clone(), (gen_, None));
     let dir = path.clone();
     let watcher = tauri::async_runtime::spawn_blocking(move || {
         watch(&path, move |event| {
@@ -44,16 +54,15 @@ pub async fn watch_dir(path: String, app: AppHandle, state: State<'_, WatchState
     .map_err(|e| format!("Falha ao observar a pasta: {e}"))??;
     // checa e instala sob o mesmo lock: um pedido mais novo ou unwatch_dir já passou na frente
     let mut current = state.current.lock().unwrap_or_else(|e| e.into_inner());
-    if state.generation.load(Ordering::SeqCst) == gen_ {
-        *current = Some(watcher);
+    if let Some(slot) = current.get_mut(&label).filter(|s| s.0 == gen_) {
+        slot.1 = Some(watcher);
     }
     Ok(())
 }
 
 #[tauri::command]
-pub fn unwatch_dir(state: State<WatchState>) {
-    state.generation.fetch_add(1, Ordering::SeqCst);
-    *state.current.lock().unwrap_or_else(|e| e.into_inner()) = None;
+pub fn unwatch_dir(window: Window, state: State<WatchState>) {
+    state.current.lock().unwrap_or_else(|e| e.into_inner()).remove(window.label());
 }
 
 /// Observa só o 1º nível; para quando o watcher devolvido é solto ou a pasta some.
