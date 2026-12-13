@@ -6,6 +6,7 @@ import { cancelConvert, convert, type ConvertOpts, type ConvertProgress, type Co
 import { kindOf } from "./folder";
 import { formatCount } from "./format";
 import { parseTime } from "./preview/parse";
+import { Scroll } from "./Scroll";
 import { load, save } from "./store";
 
 type Job = { id: number; to: string; total: number; started: number; progress?: ConvertProgress; summary?: ConvertSummary; ended?: number; note?: string };
@@ -55,8 +56,10 @@ export function useConvert(onReveal: (path: string) => void) {
     <Dialog open={asking} onOpenChange={setAsking}>
       <DialogBackdrop className="scrim" />
       <DialogContent className="ask opts" initialFocus="#conv-go">
+        <Scroll area="ask-sa" className="ask-body">
         {ask && <Options key={ask.n} ask={ask} onCancel={() => setAsking(false)}
           onConvert={(opts) => { setAsking(false); run(ask.paths, ask.to, opts); }} />}
+        </Scroll>
       </DialogContent>
     </Dialog>
     {job && <Strip job={job} onReveal={onReveal}

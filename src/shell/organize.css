@@ -16,7 +16,7 @@
 
 /* Lixeira */
 .rb { top: 10vh; width: min(760px, calc(100vw - 48px)); display: flex; flex-direction: column; max-height: 76vh; }
-.rb-list { flex: 1; min-height: 120px; overflow: auto; margin: var(--s3) 0 0; border-top: 1px solid var(--line); }
+.rb-sa { min-height: 120px; margin: var(--s3) 0 0; border-top: 1px solid var(--line); }
 .rb-row { display: grid; grid-template-columns: 20px minmax(0, 1.2fr) minmax(0, 1fr) 128px 72px; gap: var(--s3); align-items: center; height: 30px; padding: 0 var(--s2); border-radius: var(--r-row); color: var(--text-2); font-size: var(--text-sm); }
 .rb-row:hover { background: var(--hover); }
 .rb-row.sel { background: var(--accent-soft); }

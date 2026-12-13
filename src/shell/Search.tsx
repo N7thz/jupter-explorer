@@ -14,6 +14,7 @@ import { kindOf, parentOf } from "./folder";
 import { FILTERS, optsOf, searches, tagHits, typesOf, withMeta } from "./saved";
 import { useTags } from "./TagViews";
 import { KindIcon } from "./icons";
+import { Scroll } from "./Scroll";
 import { commandText, parseQuery, removeToken } from "./searchQuery";
 
 
@@ -206,7 +207,7 @@ export function Search({ open, onOpenChange, recent, onOpen, onReveal, commands 
               ))}
             </div>
           )}
-          <div className="res">
+          <Scroll className="res">
             {cmd != null && !found.length ? (
               <div className="empty"><p>{commands.length ? "Nenhum comando com esse nome." : "Nenhum comando disponível."}</p></div>
             ) : cmd != null ? (
@@ -263,7 +264,7 @@ export function Search({ open, onOpenChange, recent, onOpen, onReveal, commands 
                   : q && res && res.total > hits.length && <div className="more">Mostrando {formatCount(hits.length)} de {formatCount(res.total)}. Refine a busca para ver o resto.</div>}
               </>
             )}
-          </div>
+          </Scroll>
         </Command>
         <div className="foot">
           <span><span className="kbd">↑↓</span>navegar</span>

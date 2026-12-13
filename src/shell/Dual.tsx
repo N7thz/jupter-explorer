@@ -8,6 +8,7 @@ import { load, save, usePref } from "./store";
 import * as T from "./tabs";
 import { useFolder } from "./useFolder";
 import { isMainWindow } from "./windows";
+import { Scroll } from "./Scroll";
 import "./panes.css";
 
 type Saved = { other: { paths: string[]; active: number }; right: boolean };
@@ -174,12 +175,12 @@ function OtherPane({ tabs, showHidden, cursor, onActivate }: { tabs: T.TabsState
         const pick = el.closest<HTMLElement>("[data-path]")?.dataset.path;
         onActivate({ pick, item: items.find((it) => it.path === pick), tab: el.closest<HTMLElement>("[data-tab]")?.dataset.tab, button: e.button, x: e.clientX, y: e.clientY });
       }}>
-      <div className="ptabs" role="tablist" aria-label="Abas deste painel">
+      <Scroll x y={false} area="ptabs-sa" className="ptabs" role="tablist" aria-label="Abas deste painel">
         {tabs.tabs.map((t) => {
           const p = T.pathOf(t);
           return <button key={t.id} role="tab" tabIndex={-1} aria-selected={t.id === tabs.active} className={`ptab${t.id === tabs.active ? " on" : ""}`} title={p} data-tab={t.id}>{crumbsOf(p).slice(-1)[0]?.[0] ?? p}</button>;
         })}
-      </div>
+      </Scroll>
       <Main passive folder={folder} nav={nav} unplugged={false} items={items} total={items.length} sort={sort} onSort={noop}
         sel={sel} onPick={noop} onSelectAll={noop} query="" onQuery={noop} errors={noErrors}
         previewOn={false} onTogglePreview={noop} view={view} setView={noop} layout={layout} actions={actions} />

@@ -11,6 +11,7 @@ import { GROUP_LABEL, type GroupBy } from "./groups";
 import { usePref } from "./store";
 import { COLORS, HEX, nameOf, tags } from "./tags";
 import { checkNow } from "./Update";
+import { Scroll } from "./Scroll";
 import "./settings.css";
 
 type View = "list" | "grid" | "columns";
@@ -115,7 +116,7 @@ export function Settings({ open, onClose, dual, isDefault, onDefault }: Props) {
       <DialogBackdrop className="scrim" />
       <DialogContent className="ask set">
         <DialogTitle className="ask-t">Configurações</DialogTitle>
-        <div className="set-body">
+        <Scroll area="ask-sa" className="ask-body">
           <section>
             <h3>Aparência</h3>
             <Row label="Tema" hint="Sistema segue o claro ou escuro do Windows.">
@@ -220,7 +221,7 @@ export function Settings({ open, onClose, dual, isDefault, onDefault }: Props) {
               <button className="btn" disabled={!installed || upd.busy} onClick={findUpdate}>{upd.busy ? "Procurando…" : "Procurar agora"}</button>
             </Row>
           </section>
-        </div>
+        </Scroll>
         <div className="ask-a">
           <button className="btn ghost" onClick={onClose}>Fechar</button>
         </div>

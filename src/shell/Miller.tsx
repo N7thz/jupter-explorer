@@ -4,6 +4,7 @@ import { ChevronRight } from "lucide-react";
 import { listDir } from "../api/fs";
 import { crumbsOf, type Item, sortItems, toItems } from "./folder";
 import { KindIcon } from "./icons";
+import { Scroll } from "./Scroll";
 import "./panes.css";
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -30,11 +31,11 @@ export function Miller({ on, path, cursor, showHidden, onReveal, onOpen, childre
   useEffect(() => { const el = box.current; if (el) el.scrollLeft = el.scrollWidth; }, [on, path, peek]);
   if (!on) return <>{children}</>;
   return (
-    <div className="miller" ref={box}>
+    <Scroll x y={false} className="miller" ref={box}>
       {trail.slice(0, -1).map((dir, i) => <Col key={dir} dir={dir} mark={trail[i + 1]} showHidden={showHidden} onPick={onReveal} onOpen={onOpen} />)}
       <div className="mcol cur">{children}</div>
       {peek && <Col key={peek} dir={peek} showHidden={showHidden} onPick={onReveal} onOpen={onOpen} />}
-    </div>
+    </Scroll>
   );
 }
 
@@ -61,7 +62,7 @@ function Col({ dir, mark, showHidden, onPick, onOpen }: { dir: string; mark?: st
   useEffect(() => { virtual.refresh(); if (at >= 0) virtual.scrollToIndex(at, { align: "auto" }); }, [virtual, items, at]);
   const rows = useSyncExternalStore(virtual.subscribe, virtual.items);
   return (
-    <div className="mcol" ref={box} aria-label={crumbsOf(dir).slice(-1)[0]?.[0] ?? dir}>
+    <Scroll area="mcol" className="mcol-vp" ref={box} aria-label={crumbsOf(dir).slice(-1)[0]?.[0] ?? dir}>
       {error ? <p className="mnote">{error}</p>
         : items && !items.length ? <p className="mnote">Pasta vazia</p>
         : <div className="mrows" style={{ height: virtual.size() }}>
@@ -76,6 +77,6 @@ function Col({ dir, mark, showHidden, onPick, onOpen }: { dir: string; mark?: st
             );
           })}
         </div>}
-    </div>
+    </Scroll>
   );
 }

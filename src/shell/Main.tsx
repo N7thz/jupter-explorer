@@ -15,6 +15,7 @@ import { TagDots, VirtualCrumb } from "./TagViews";
 import { virtualOf } from "./saved";
 import { QuickLook } from "./QuickLook";
 import type { Mods, Selection } from "./selection";
+import { Scroll } from "./Scroll";
 import { Miller } from "./Miller";
 import { usePref } from "./store";
 import type { useFolder } from "./useFolder";
@@ -317,7 +318,7 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
       <Miller on={miller} path={path} cursor={items[cursor]} showHidden={actions.showHidden} onReveal={nav.reveal} onOpen={open}>
       <Menu>
       <MenuContextTrigger className="ctx" disabled={!!error} onContextMenuCapture={onContextMenu}>
-      <div className={`list${grid ? " grid" : ""}`} ref={listRef} tabIndex={0} role="listbox" aria-label="Arquivos" aria-multiselectable onKeyDown={onKey}
+      <Scroll className={`list${grid ? " grid" : ""}`} ref={listRef} tabIndex={0} role="listbox" aria-label="Arquivos" aria-multiselectable onKeyDown={onKey}
         aria-activedescendant={items[cursor] ? `row-${cursor}` : undefined}
         onMouseMove={onDragMove} onMouseUp={() => { press.current = null; }}>
         {error ? (
@@ -425,7 +426,7 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
             })}
           </div>
         )}
-      </div>
+      </Scroll>
       </MenuContextTrigger>
       <ItemMenu items={ctxItems} folder={path} all={items} a={menu} />
       </Menu>

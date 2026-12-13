@@ -5,6 +5,7 @@ import type { Item } from "../folder";
 import { formatCount, formatSize } from "../format";
 import { KindIcon } from "../icons";
 import { decodeText, hexDump, parseCsv } from "./parse";
+import { Scroll } from "../Scroll";
 import { Thumb } from "./Thumb";
 
 export type MediaMeta = { dims?: string; duration?: number };
@@ -148,12 +149,12 @@ function Text({ item }: { item: Item }) {
   };
   return (
     <Wait item={item} load={load}>
-      {(d) => "hex" in d ? <pre className="pv-code" tabIndex={0}>{d.hex}</pre> : (
-        <div className="pv-scroll" tabIndex={0}>
+      {(d) => "hex" in d ? <Scroll x area="pv-box" className="pv-scroll" tabIndex={0}><pre className="pv-code">{d.hex}</pre></Scroll> : (
+        <Scroll x area="pv-box" className="pv-scroll" tabIndex={0}>
           {/* o highlight.js escapa o conteúdo do arquivo, então o HTML dele é seguro */}
           {d.html != null ? <pre className="pv-code" dangerouslySetInnerHTML={{ __html: d.html }} /> : <pre className="pv-code">{d.text}</pre>}
           {item.size > HEAD_MAX && <div className="pv-note">Mostrando os primeiros 256 KB.</div>}
-        </div>
+        </Scroll>
       )}
     </Wait>
   );
@@ -174,16 +175,16 @@ function Model3d({ item, onMeta }: Props) {
 }
 
 function Hex({ item }: { item: Item }) {
-  return <Wait item={item} load={() => readHead(item.path, 4096)}>{(b) => <pre className="pv-code" tabIndex={0}>{hexDump(b)}</pre>}</Wait>;
+  return <Wait item={item} load={() => readHead(item.path, 4096)}>{(b) => <Scroll x area="pv-box" className="pv-scroll" tabIndex={0}><pre className="pv-code">{hexDump(b)}</pre></Scroll>}</Wait>;
 }
 
 function Table({ item, rows, note }: { item: Item; rows: string[][]; note?: string }) {
   if (!rows.length) return <Msg item={item}>Planilha vazia.</Msg>;
   return (
-    <div className="pv-scroll" tabIndex={0}>
+    <Scroll x area="pv-box" className="pv-scroll" tabIndex={0}>
       <table className="pv-sheet"><tbody>{rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>)}</tbody></table>
       {note && <div className="pv-note">{note}</div>}
-    </div>
+    </Scroll>
   );
 }
 
@@ -220,7 +221,7 @@ function Compressed({ item }: { item: Item }) {
   return (
     <Wait item={item} load={() => listArchive(item.path)}>
       {(a) => !a.total ? <Msg item={item}>Compactado vazio.</Msg> : (
-        <div className="pv-scroll" tabIndex={0}>
+        <Scroll area="pv-box" className="pv-scroll" tabIndex={0}>
           <ul className="pv-list">
             {a.entries.map((e, i) => (
               <li key={i} title={e.name}>
@@ -234,7 +235,7 @@ function Compressed({ item }: { item: Item }) {
             {a.more ? `Mais de ${formatCount(a.total)} itens` : `${formatCount(a.total)} ${a.total === 1 ? "item" : "itens"}`}
             {a.total > a.entries.length && ` · mostrando ${formatCount(a.entries.length)}`}
           </div>
-        </div>
+        </Scroll>
       )}
     </Wait>
   );

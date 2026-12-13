@@ -4,6 +4,7 @@ import { Menu, MenuContent, MenuItem, MenuItemIcon, MenuTrigger } from "@ui-sdk/
 import { listDir } from "../api/fs";
 import { type Item, nameOf, sortItems, toItems } from "./folder";
 import { KindIcon } from "./icons";
+import { Scroll } from "./Scroll";
 import "./nav.css";
 
 /** Subpastas de uma pasta, por nome. */
@@ -20,6 +21,7 @@ export function CrumbMenu({ dir, next, onGo }: { dir: string; next?: string; onG
         <ChevronRight size={12} strokeWidth={1.5} aria-hidden />
       </MenuTrigger>
       <MenuContent className="menu crumb-menu">
+        <Scroll className="crumb-list">
         {subs === null ? <div className="mi dim">Lendo…</div>
           : typeof subs === "string" ? <div className="mi dim" title={subs}>Não deu para ler a pasta</div>
           : !subs.length ? <div className="mi dim">Sem subpastas</div>
@@ -28,6 +30,7 @@ export function CrumbMenu({ dir, next, onGo }: { dir: string; next?: string; onG
               <MenuItemIcon><KindIcon kind="folder" /></MenuItemIcon><span className="crumb-name">{s.name}</span>
             </MenuItem>
           ))}
+        </Scroll>
       </MenuContent>
     </Menu>
   );

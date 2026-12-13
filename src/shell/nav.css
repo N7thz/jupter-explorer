@@ -36,7 +36,9 @@
 /* seta das migalhas */
 .crumbs .crumb-arrow { padding: 0; width: 18px; height: 28px; display: grid; place-items: center; border-radius: var(--r-row); color: var(--text-3); cursor: default; }
 .crumbs .crumb-arrow:hover, .crumbs .crumb-arrow[data-popup-open], .crumbs .crumb-arrow[aria-expanded="true"] { background: var(--hover); color: var(--text); }
-.crumb-menu { max-height: min(420px, 70vh); overflow: auto; max-width: 360px; scrollbar-width: thin; }
+/* rola por dentro (Scroll): o menu só recorta e a lista preenche */
+[data-slot="menu-content"].crumb-menu { display: flex; flex-direction: column; max-height: min(420px, 70vh, var(--available-height)); overflow: hidden; max-width: 360px; padding: 0; }
+.crumb-list { padding: var(--s1); }
 .crumb-menu .crumb-name { overflow: hidden; text-overflow: ellipsis; }
 .crumb-menu .mi.here { font-weight: 600; }
 .mi.dim { color: var(--text-3); }

@@ -11,6 +11,7 @@ import { KindIcon } from "./icons";
 import { kindText } from "./Main";
 import { Media, type MediaMeta } from "./preview/Media";
 import { HashRow } from "./Quick";
+import { Scroll } from "./Scroll";
 import { formatDuration } from "./preview/parse";
 
 const I = { size: 16, strokeWidth: 1.5, "aria-hidden": true } as const;
@@ -72,6 +73,7 @@ export function Preview({ item, many, ...rest }: Props) {
     const kinds = [...new Set(many.map((it) => it.kind))].slice(0, 4);
     return (
       <aside className="preview" aria-label="Prévia">
+      <Scroll className="pv-vp">
         <div className="pv-media"><div className="pv-stack">{kinds.map((k) => <KindIcon key={k} kind={k} size={40} strokeWidth={1} />)}</div></div>
         <div className="pv-body">
           <div className="pv-name">{formatCount(many.length)} itens selecionados</div>
@@ -85,6 +87,7 @@ export function Preview({ item, many, ...rest }: Props) {
           </div>
           <Conv files={files} onConvert={onConvert} converting={converting} />
         </div>
+      </Scroll>
       </aside>
     );
   }
@@ -122,6 +125,7 @@ function Single({ item, onOpen, pinned, onTogglePin, onConvert, converting, fast
   const where = crumbsOf(item.path).slice(-2, -1)[0]?.[1] ?? item.path;
   return (
     <aside className={`preview${fast ? "" : " pv-in"}`} aria-label="Prévia">
+      <Scroll className="pv-vp">
       <div className={`pv-media${!item.isDir && TALL.includes(item.kind) ? " tall" : ""}`}>
         <Media item={item} onMeta={setMedia} />
       </div>
@@ -152,6 +156,7 @@ function Single({ item, onOpen, pinned, onTogglePin, onConvert, converting, fast
           <dt>Caminho</dt><dd className="mono">{where}</dd>
         </dl>
       </div>
+      </Scroll>
     </aside>
   );
 }

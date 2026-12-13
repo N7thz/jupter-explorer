@@ -8,6 +8,7 @@ import { type Compared, compareFiles, fileHash, type Hashes, type HashProgress, 
 import { collapse, diffLines } from "./diff";
 import type { Item } from "./folder";
 import { formatCount } from "./format";
+import { Scroll } from "./Scroll";
 import "./quick.css";
 
 const I = { size: 16, strokeWidth: 1.5, "aria-hidden": true } as const;
@@ -141,9 +142,9 @@ function Comparison({ c, onClose }: { c: Cmp; onClose: () => void }) {
         <>
           <p role="status">Os arquivos são diferentes.{lines ? ` ${formatCount(changes)} ${changes === 1 ? "linha mudou" : "linhas mudaram"}.` : r.texts ? " São grandes demais para mostrar as diferenças." : ""}</p>
           {lines && (
-            <pre className="diff" tabIndex={0} aria-label="Diferenças">
+            <Scroll x area="diff" className="diff-vp" tabIndex={0} aria-label="Diferenças">
               {collapse(lines).map((l, k) => <div key={k} className={`d${l.op === "…" ? "x" : l.op === "+" ? "a" : l.op === "-" ? "r" : ""}`}>{l.op === "…" ? `… ${l.text}` : `${l.op} ${l.text}`}</div>)}
-            </pre>
+            </Scroll>
           )}
         </>
       )}

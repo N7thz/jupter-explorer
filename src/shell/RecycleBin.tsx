@@ -6,6 +6,7 @@ import { type RecycleItem, recycleList, recyclePurge, recycleRestore } from "../
 import { formatDate, kindOf } from "./folder";
 import { formatCount, formatSize } from "./format";
 import { KindIcon } from "./icons";
+import { Scroll } from "./Scroll";
 import "./organize.css";
 
 const extOfName = (n: string) => (n.includes(".") ? n.split(".").pop()!.toLowerCase() : "");
@@ -70,7 +71,7 @@ export function RecycleBin({ open, onClose, onReveal }: { open: boolean; onClose
         ) : (
           <>
             <DialogTitle className="ask-t">Lixeira{list ? ` · ${formatCount(list.length)} ${list.length === 1 ? "item" : "itens"}` : ""}</DialogTitle>
-            <div className="rb-list" ref={box} role="listbox" aria-label="Itens na Lixeira" aria-multiselectable>
+            <Scroll area="rb-sa" className="rb-list" ref={box} role="listbox" aria-label="Itens na Lixeira" aria-multiselectable>
               {list === null && !err ? <div className="rb-empty"><LoaderCircle className="spin" size={18} aria-hidden /> Lendo a Lixeira…</div>
                 : list?.length === 0 ? <div className="rb-empty">A Lixeira está vazia.</div>
                 : list && <>
@@ -92,7 +93,7 @@ export function RecycleBin({ open, onClose, onReveal }: { open: boolean; onClose
                   ))}
                   </div>
                 </>}
-            </div>
+            </Scroll>
             <p className={`ask-err${err ? " on" : ""}`} role="alert">{err}</p>
             <div className="ask-a">
               <button className="btn ghost" onClick={onClose}>Fechar</button>

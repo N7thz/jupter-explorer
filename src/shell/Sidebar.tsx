@@ -6,6 +6,7 @@ import { FolderTree } from "./FolderTree";
 import { formatSize } from "./format";
 import { KindIcon } from "./icons";
 import { load, save } from "./store";
+import { Scroll } from "./Scroll";
 import { SideTags } from "./TagViews";
 
 const I = { size: 16, strokeWidth: 1.5, "aria-hidden": true } as const;
@@ -48,6 +49,7 @@ export function Sidebar({ current, known, pinned, recent, drives, onGo, onRecent
 
   return (
     <aside className="side">
+      <Scroll className="side-vp">
       <div className="brand" data-tauri-drag-region><span className="planet" aria-hidden />Jupter</div>
       <button className="search-trigger" onClick={onSearch}><Search {...I} />Buscar em tudo<span className="kbd">Ctrl K</span></button>
 
@@ -91,6 +93,7 @@ export function Sidebar({ current, known, pinned, recent, drives, onGo, onRecent
       {treeOpen && <FolderTree current={current} onGo={onGo} onNewTab={onNewTab}
         roots={drives.map((d) => ({ path: d.root, name: driveName(d), icon: driveIcon(d) }))} />}
       <button className="nav side-set" onClick={onSettings}><Settings {...I} /><span>Configurações</span><span className="kbd">Ctrl ,</span></button>
+      </Scroll>
     </aside>
   );
 }

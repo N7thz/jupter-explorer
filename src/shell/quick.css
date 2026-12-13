@@ -4,11 +4,12 @@
 .cmp-b { color: var(--ok); }
 .cmp-same { display: flex; align-items: center; gap: 6px; color: var(--ok); }
 .diff {
-  max-height: 50vh; overflow: auto; margin: 0; padding: 6px 0;
+  flex: none; max-height: 50vh;
   border: 1px solid var(--line); border-radius: var(--r-row); background: var(--bg);
   font-family: var(--font-mono); font-size: var(--text-mono); line-height: 1.5;
 }
-.diff > div { padding: 0 10px; white-space: pre; }
+.diff-vp { padding: 6px 0; }
+.diff-vp > div { padding: 0 10px; white-space: pre; }
 .diff .da { background: color-mix(in srgb, var(--ok) 14%, transparent); }
 .diff .dr { background: var(--danger-soft); }
 .diff .dx { color: var(--text-3); font-style: italic; }
