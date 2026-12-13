@@ -1,0 +1,13 @@
+/* Etiquetas: bolinhas sobrepostas como no Finder, com anel da cor do fundo separando uma da outra */
+.tdot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; box-shadow: 0 0 0 1.5px var(--panel); }
+.tagdots { display: inline-flex; align-items: center; margin-left: var(--s2); flex-shrink: 0; }
+.tagdots .tdot + .tdot { margin-left: -3px; }
+.tdots-ico { display: inline-flex; }
+.tdots-ico .tdot { width: 7px; height: 7px; }
+.tdots-ico .tdot + .tdot { margin-left: -2px; }
+.tile .tagdots { margin: 0 0 0 var(--s1); }
+.nav .tdot { margin: 0 3px; box-shadow: none; }
+.nav.tagedit { padding-right: var(--s1); }
+.nav.tagedit input { flex: 1; min-width: 0; height: 24px; padding: 0 var(--s2); border: 1px solid var(--accent-line); border-radius: 4px; background: var(--panel); color: var(--text); font: inherit; outline: none; }
+.search .savebar { display: flex; gap: var(--s1); align-items: center; margin-left: auto; }
+.search .savebar input { width: 160px; height: 24px; padding: 0 var(--s2); border: 1px solid var(--accent-line); border-radius: var(--r-pill); background: var(--panel); color: var(--text); font: inherit; font-size: var(--text-xs); outline: none; }

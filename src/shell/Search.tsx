@@ -5,23 +5,17 @@
  */
 import { Command, CommandInput, CommandItem, CommandList } from "@ui-sdk/react/command";
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
-import { ChevronRight, CornerDownLeft, Search as SearchIcon, X, Zap } from "lucide-react";
+import { Bookmark, ChevronRight, CornerDownLeft, Search as SearchIcon, X, Zap } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { type Hit, type IndexStatus, indexStatus, installService, revealInExplorer, search, type SearchResult } from "../api/search";
 import { listen } from "@tauri-apps/api/event";
 import { extOf, formatCount, formatSize } from "./format";
-import { extsOf, kindOf, parentOf } from "./folder";
+import { kindOf, parentOf } from "./folder";
+import { FILTERS, optsOf, searches, tagHits, typesOf } from "./saved";
+import { useTags } from "./TagViews";
 import { KindIcon } from "./icons";
 import { commandText, parseQuery, removeToken } from "./searchQuery";
 
-const FILTERS: { label: string; exts: string[] }[] = [
-  { label: "Tudo", exts: [] },
-  { label: "Imagens", exts: extsOf("image") },
-  { label: "Vídeos", exts: extsOf("video") },
-  { label: "Documentos", exts: extsOf("pdf", "doc", "sheet", "text") },
-  { label: "Código", exts: extsOf("code") },
-  { label: "Pastas", exts: ["<dir>"] },
-];
 
 const norm = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
@@ -61,6 +55,9 @@ export function Search({ open, onOpenChange, recent, onOpen, onReveal, commands 
   const [installing, setInstalling] = useState(false);
   const seq = useRef(0);
   const [active, setActive] = useState<string | null>(null);
+  /** nome sendo digitado para "Salvar esta busca"; null = botão */
+  const [naming, setNaming] = useState<string | null>(null);
+  const tagState = useTags();
   const hl = useRef<HTMLSpanElement>(null);
   // um fundo só, que desliza até o resultado destacado; observa o atributo porque o primeiro destaque vem sem re-render
   useEffect(() => {
@@ -92,15 +89,18 @@ export function Search({ open, onOpenChange, recent, onOpen, onReveal, commands 
   // busca com pausa curta enquanto digita; resposta atrasada de uma busca anterior é descartada
   const q = query.trim();
   const cmd = commandText(q);
-  const { text, chips, exts, minSize, maxSize, modifiedAfter } = parseQuery(cmd == null ? q : "");
+  const parsed = parseQuery(cmd == null ? q : "");
+  const { text, chips, exts } = parsed;
   // ext: digitado vale no lugar do chip de tipo
   const type = exts.length ? -1 : filter;
-  const types = exts.length ? exts : FILTERS[filter].exts;
-  const opts = JSON.stringify({ query: text, limit: 200, exts: types, drives: disk ? [disk] : [], minSize, maxSize, modifiedAfter });
+  // com etiqueta:, os itens vêm das etiquetas e não do índice
+  // shortcut: aqui os filtros de tamanho/data não se aplicam às etiquetas (a pasta salva aplica); ler metadata se fizer falta
+  const tagged = tagHits(tagState, parsed, typesOf(parsed, filter));
+  const opts = JSON.stringify(tagged ? null : optsOf(parsed, filter, disk, 200));
   useEffect(() => {
     // resposta de uma busca anterior ainda em curso não vale mais
     const id = ++seq.current;
-    if (!open || !text) { setRes(null); setErr(null); return; }
+    if (!open || !text || tagged) { setRes(null); setErr(null); return; }
     const t = setTimeout(() => {
       search(JSON.parse(opts))
         .then((r) => { if (id === seq.current) { setRes(r); setErr(null); } })
@@ -109,7 +109,7 @@ export function Search({ open, onOpenChange, recent, onOpen, onReveal, commands 
     return () => clearTimeout(t);
   }, [opts, open, status?.drives.reduce((n, d) => n + d.entries, 0)]);
 
-  const hits: Hit[] = cmd != null ? [] : q ? res?.hits ?? [] : recent.map(asHit);
+  const hits: Hit[] = cmd != null ? [] : tagged ?? (q ? res?.hits ?? [] : recent.map(asHit));
   const byPath = new Map(hits.map((h) => [h.path, h]));
   const found = cmd == null ? [] : commands.filter((c) => cmd.split(/\s+/).every((t) => norm(`${c.label} ${c.keywords ?? ""}`).includes(t)));
   const terms = norm(text).split(/\s+/).filter((t) => t && !t.includes("\\"));
@@ -141,7 +141,7 @@ export function Search({ open, onOpenChange, recent, onOpen, onReveal, commands 
   const entries = status?.drives.reduce((n, d) => n + d.entries, 0) ?? 0;
 
   return (
-    <Dialog open={open} onOpenChange={(o) => { onOpenChange(o); if (!o) setQuery(""); }}>
+    <Dialog open={open} onOpenChange={(o) => { onOpenChange(o); if (!o) { setQuery(""); setNaming(null); } }}>
       <DialogBackdrop className="scrim" />
       <DialogContent className="search" initialFocus="#search-q">
         <DialogTitle className="sr-only">Buscar</DialogTitle>
@@ -171,13 +171,28 @@ export function Search({ open, onOpenChange, recent, onOpen, onReveal, commands 
                 <div role="group" aria-label="Filtros digitados">
                   {chips.map((c) => (
                     <button key={c.index} className={`fchip ${c.bad ? "bad" : "on"}`} aria-label={`Remover filtro ${c.label}`}
-                      title={c.bad ? "Filtro não reconhecido. Use >100mb, <1kb, ext:pdf,jpg ou modificado:hoje, semana, mês" : "Remover filtro"}
+                      title={c.bad ? "Filtro não reconhecido. Use >100mb, <1kb, ext:pdf,jpg, modificado:hoje, semana, mês ou etiqueta:vermelho" : "Remover filtro"}
                       onClick={() => { setQuery(removeToken(q, c.index)); document.getElementById("search-q")?.focus(); }}>
                       {c.label}<X size={11} aria-hidden />
                     </button>
                   ))}
                 </div>
               )}
+              {(text || tagged) && !chips.some((c) => c.bad) && (naming == null ? (
+                <div className="savebar"><button className="fchip" onClick={() => setNaming(text || q)}><Bookmark size={11} aria-hidden />Salvar esta busca</button></div>
+              ) : (
+                <form className="savebar" onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!naming.trim()) return;
+                  searches.add({ name: naming, query: q, filter: type < 0 ? 0 : type, disk });
+                  setNaming(null);
+                  document.getElementById("search-q")?.focus();
+                }}>
+                  <input autoFocus value={naming} onChange={(e) => setNaming(e.target.value)} aria-label="Nome da busca salva" maxLength={60}
+                    onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Escape") { e.preventDefault(); setNaming(null); document.getElementById("search-q")?.focus(); } }} />
+                  <button className="fchip on" type="submit">Salvar</button>
+                </form>
+              ))}
             </div>
           )}
           <div className="res">
@@ -200,8 +215,10 @@ export function Search({ open, onOpenChange, recent, onOpen, onReveal, commands 
               </>
             ) : err ? (
               <div className="empty danger"><h3>A busca falhou</h3><p>{err}</p></div>
-            ) : q && !text ? (
+            ) : q && !text && !tagged ? (
               <div className="empty"><p>Os filtros precisam de ao menos parte do nome. Digite junto, como <span className="mono">foto &gt;1mb</span>.</p></div>
+            ) : tagged && !hits.length ? (
+              <div className="empty"><h3>Nenhum item com essa etiqueta</h3><p>Marque arquivos e pastas pelo clique direito, em Etiquetas.</p></div>
             ) : q && res && !hits.length ? (
               <div className="empty"><h3>Nada encontrado para “{q}”</h3>
                 <p>{res.partial
@@ -211,7 +228,7 @@ export function Search({ open, onOpenChange, recent, onOpen, onReveal, commands 
               </div>
             ) : !q && !hits.length ? (
               <div className="empty"><p>Digite parte do nome. Vários termos: todos precisam aparecer. Use <span className="mono">\</span> para casar com a pasta.</p>
-                <p>Filtros: <span className="mono">&gt;100mb &lt;1kb ext:jpg,png modificado:semana</span></p></div>
+                <p>Filtros: <span className="mono">&gt;100mb &lt;1kb ext:jpg,png modificado:semana etiqueta:vermelho</span></p></div>
             ) : (
               <>
                 <div className="grp">{q ? "Arquivos e pastas" : "Recentes"}</div>

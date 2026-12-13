@@ -36,3 +36,11 @@ test("comando ou filtro", () => {
   expect(commandText("foto >1gb")).toBeNull();
   expect(removeToken(" foto  >1gb ext:pdf ", 1)).toBe("foto ext:pdf");
 });
+
+test("etiqueta: vira filtro e não entra no texto", () => {
+  const q = parseQuery("foto etiqueta:Família");
+  expect(q.tags).toEqual(["familia"]);
+  expect(q.text).toBe("foto");
+  expect(q.chips[0].label).toBe("etiqueta Família");
+  expect(parseQuery("etiqueta:").chips[0].bad).toBe(true);
+});

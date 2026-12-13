@@ -1,4 +1,4 @@
-/** Filtros digitados junto do texto da busca: `>100mb`, `<=2gb`, `ext:jpg,png`, `modificado:hoje`. */
+/** Filtros digitados junto do texto da busca: `>100mb`, `<=2gb`, `ext:jpg,png`, `modificado:hoje`, `etiqueta:vermelho`. */
 export type Chip = { index: number; label: string; bad?: boolean };
 
 export type Query = {
@@ -11,6 +11,8 @@ export type Query = {
   maxSize?: number;
   /** ms desde epoch */
   modifiedAfter?: number;
+  /** nomes de etiqueta como digitados (sem acento, minúsculos); quem busca resolve a cor */
+  tags: string[];
 };
 
 const UNITS: Record<string, number> = { b: 1, kb: 1024, mb: 1024 ** 2, gb: 1024 ** 3, tb: 1024 ** 4 };
@@ -31,7 +33,7 @@ export const commandText = (q: string): string | null => {
 export const removeToken = (q: string, index: number) => q.trim().split(/\s+/).filter((_, i) => i !== index).join(" ");
 
 export function parseQuery(q: string, now = new Date()): Query {
-  const out: Query = { text: "", chips: [], exts: [] };
+  const out: Query = { text: "", chips: [], exts: [], tags: [] };
   const text: string[] = [];
   q.trim().split(/\s+/).forEach((token, index) => {
     const t = norm(token);
@@ -58,6 +60,11 @@ export function parseQuery(q: string, now = new Date()): Query {
       const after = new Date(now.getFullYear(), now.getMonth(), now.getDate() - p[0]).getTime();
       out.modifiedAfter = Math.max(out.modifiedAfter ?? 0, after);
       chip(p[1]);
+    } else if (t.startsWith("etiqueta:")) {
+      const name = t.slice("etiqueta:".length);
+      if (!name) return chip(token, true);
+      out.tags.push(name);
+      chip(`etiqueta ${token.slice("etiqueta:".length)}`);
     } else if (token) text.push(token);
   });
   out.text = text.join(" ");
