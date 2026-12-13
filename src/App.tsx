@@ -13,7 +13,7 @@ import { extraValue, useLayout, useProps } from "./shell/columns";
 import { groupItems } from "./shell/groups";
 import { RecycleBin } from "./shell/RecycleBin";
 import { virtualOf } from "./shell/saved";
-import { Settings } from "./shell/Settings";
+import { GLOW_K, type Gradient, Settings, type Theme } from "./shell/Settings";
 import { UpdateStrip } from "./shell/Update";
 import { useConvert } from "./shell/Convert";
 import { useDual } from "./shell/Dual";
@@ -84,6 +84,14 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
   const tab = T.activeTab(tabs);
   const path = T.pathOf(tab);
   const home = known?.home ?? "C:\\";
+  // aparência (Configurações): data-theme força claro/escuro; sem ele os tokens seguem o Windows
+  const [theme] = usePref<Theme>("theme", "system");
+  const [gradient] = usePref<Gradient>("gradient", "soft");
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === "system") delete root.dataset.theme; else root.dataset.theme = theme;
+    root.style.setProperty("--glow-k", String(GLOW_K[gradient] ?? GLOW_K.soft));
+  }, [theme, gradient]);
   const [showHidden, setShowHidden] = usePref("hidden", false);
   const folder = useFolder(path, showHidden);
 

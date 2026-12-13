@@ -1,5 +1,5 @@
 /* Jupter Explorer · tokens (aprovados em 2026-12-08; roxo + gradiente no mesmo dia, ver DESIGN.md)
-   Tema segue o Windows (prefers-color-scheme); data-theme="light|dark" força um. */
+   Tema segue o Windows (prefers-color-scheme); data-theme="light|dark" força um (Configurações > Aparência). */
 
 :root {
   /* tipografia */
@@ -47,6 +47,7 @@
   --grad-from: #7C3AED;
   --grad-to: #06B6D4;
   --grad: linear-gradient(135deg, var(--grad-from), var(--grad-to));
+  --glow-k: .6; /* intensidade do gradiente do fundo: 0 desligado … 1 forte; o app troca pela preferência */
 }
 
 /* escuro (padrão quando o Windows está escuro) */

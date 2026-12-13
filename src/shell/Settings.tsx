@@ -15,6 +15,12 @@ import "./settings.css";
 
 type View = "list" | "grid" | "columns";
 const VIEWS: [View, string][] = [["list", "Lista"], ["grid", "Grade"], ["columns", "Colunas"]];
+export type Theme = "system" | "light" | "dark";
+const THEMES: [Theme, string][] = [["system", "Sistema"], ["light", "Claro"], ["dark", "Escuro"]];
+export type Gradient = "off" | "soft" | "medium" | "strong";
+const GRADIENTS: [Gradient, string][] = [["off", "Desligado"], ["soft", "Suave"], ["medium", "Médio"], ["strong", "Forte"]];
+/** Multiplicador de --glow-k (tokens.css); "strong" é o gradiente original. */
+export const GLOW_K: Record<Gradient, number> = { off: 0, soft: 0.6, medium: 0.8, strong: 1 };
 const DEFAULT_COLS: ColId[] = ["modified", "kind", "size"];
 const SERVICE = { running: "Ativa: índice NTFS pelo serviço, todos os discos", stopped: "Serviço parado: busca por varredura, mais lenta", "not-installed": "Desligada: busca por varredura, mais lenta" };
 
@@ -49,6 +55,8 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
 
 /** Configurações: reúne as preferências do app; tudo vale na hora e fica salvo. */
 export function Settings({ open, onClose, dual, isDefault, onDefault }: Props) {
+  const [theme, setTheme] = usePref<Theme>("theme", "system");
+  const [gradient, setGradient] = usePref<Gradient>("gradient", "soft");
   const [view, setView] = usePref<View>("view", "list");
   const [hidden, setHidden] = usePref("hidden", false);
   const [preview, setPreview] = usePref("preview", true);
@@ -98,6 +106,16 @@ export function Settings({ open, onClose, dual, isDefault, onDefault }: Props) {
       <DialogContent className="ask set">
         <DialogTitle className="ask-t">Configurações</DialogTitle>
         <div className="set-body">
+          <section>
+            <h3>Aparência</h3>
+            <Row label="Tema" hint="Sistema segue o claro ou escuro do Windows.">
+              <Seg label="Tema" value={theme} options={THEMES} onChange={setTheme} />
+            </Row>
+            <Row label="Gradiente do fundo">
+              <Seg label="Gradiente do fundo" value={gradient} options={GRADIENTS} onChange={setGradient} />
+            </Row>
+          </section>
+
           <section>
             <h3>Geral</h3>
             <Row label="Vista das pastas novas" hint="Cada pasta lembra a vista em que você a deixou.">
