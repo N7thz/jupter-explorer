@@ -21,8 +21,11 @@ pub struct RecycleItem {
     is_dir: bool,
 }
 
+/// Thread própria: o crate trash inicia COM como STA e entra em pânico numa thread do pool que outro módulo (convert, quick) já iniciou como MTA.
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || std::thread::spawn(f).join().map_err(|_| "A Lixeira do Windows falhou.".to_string())?)
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 fn pick(ids: &[String]) -> Result<Vec<TrashItem>, String> {
