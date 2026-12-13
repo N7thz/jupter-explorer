@@ -101,6 +101,13 @@ input { font: inherit; color: inherit; }
 .filter { display: flex; align-items: center; gap: var(--s2); height: 30px; width: 200px; flex-shrink: 0; padding: 0 var(--s2); border: 1px solid var(--line); border-radius: var(--r-row); color: var(--text-3); margin-right: var(--s2); }
 .filter input { border: 0; background: none; outline: none; width: 100%; color: var(--text); }
 .filter:focus-within { border-color: var(--accent-line); }
+.addr { flex: 1; min-width: 0; height: 30px; margin: 0 var(--s2); padding: 0 var(--s2); border: 1px solid var(--accent-line); border-radius: var(--r-row); background: none; outline: none; color: var(--text); font: 400 var(--text-sm)/1 var(--font-mono); }
+.crumbs { cursor: text; }
+.crumbs button { cursor: default; }
+.row.hid, .tile.hid { opacity: .55; }
+.linkish { color: var(--accent); padding: 0; }
+.linkish:hover { text-decoration: underline; }
+.pv-busy { color: var(--text-3); }
 .filter .clear { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 4px; color: var(--text-3); flex-shrink: 0; }
 .filter .clear:hover { background: var(--hover); color: var(--text); }
 .vsep { width: 1px; height: 18px; background: var(--line); margin: 0 var(--s1); }

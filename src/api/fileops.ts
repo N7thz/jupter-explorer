@@ -13,3 +13,12 @@ export const restoreItems = (paths: string[]) => invoke<void>("restore_items", {
 /** Copia ou move para a pasta; progresso no evento "ops-progress". */
 export const transfer = (job: number, paths: string[], dest: string, mode: "copy" | "move") => invoke<OpSummary>("transfer", { job, paths, dest, mode });
 export const cancelTransfer = (job: number) => invoke<void>("cancel_transfer", { job });
+/** Cria "Nova pasta" (com número se existir); devolve o caminho. */
+export const createFolder = (dir: string) => invoke<string>("create_folder", { dir });
+/** Extrai ZIP/7z/tar para uma pasta nova ao lado; devolve a pasta. Progresso em "ops-progress". */
+export const extract = (job: number, path: string) => invoke<string>("extract", { job, path });
+/** Compacta num ZIP ao lado; devolve o zip. Progresso em "ops-progress". */
+export const compress = (job: number, paths: string[]) => invoke<string>("compress", { job, paths });
+export type DirSize = { bytes: number; files: number; dirs: number; denied: number };
+/** Tamanho da pasta inteira; cancela com cancelTransfer(job). */
+export const dirSize = (job: number, path: string) => invoke<DirSize>("dir_size", { job, path });

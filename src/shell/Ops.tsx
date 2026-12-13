@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
 import { AlertTriangle, Check, LoaderCircle, X } from "lucide-react";
-import { cancelTransfer, type Moved, type OpSummary, type OpsProgress, renameItem, restoreItems, transfer, trashItems } from "../api/fileops";
+import { cancelTransfer, compress, createFolder, extract, type Moved, type OpSummary, type OpsProgress, renameItem, restoreItems, transfer, trashItems } from "../api/fileops";
 import type { Item } from "./folder";
 import { formatCount } from "./format";
 import { applyRule, batchProblem, nameProblem, type Rule } from "./renameRule";
@@ -70,6 +70,20 @@ export function useOps(onReveal: (path: string) => void) {
     }
   };
 
+  /** trabalho longo com faixa de progresso que gera um item novo (zip, pasta extraída) */
+  const make = async (title: string, total: number, work: (job: number) => Promise<string>, done: (out: string) => string) => {
+    const id = (Date.now() % 1e9) | 0;
+    setStrip({ state: "running", id, title, total });
+    try {
+      const out = await work(id);
+      finish(done(out), { done: [{ from: "", to: out }], errors: [], cancelled: false }, { kind: "copy", made: [out] });
+    } catch (e) {
+      const msg = errText(e);
+      if (msg === "Cancelado.") setStrip({ state: "done", title: "Cancelado", errors: [] });
+      else finish("Não deu para concluir", { done: [], errors: [{ path: "", message: msg }], cancelled: false }, undefined);
+    }
+  };
+
   const doTrash = async (paths: string[]) => {
     try {
       const s = await trashItems(paths);
@@ -128,6 +142,19 @@ export function useOps(onReveal: (path: string) => void) {
       if (items.length === 1) doTrash([items[0].path]); else setAsk({ kind: "trash", items });
     },
     rename: (items: Item[]) => { if (items.length && !busy) setAsk({ kind: "rename", items }); },
+    /** cria "Nova pasta" e já abre o renomear dela (Ctrl+Z manda para a Lixeira) */
+    newFolder: async (dir: string) => {
+      try {
+        const p = await createFolder(dir);
+        history.current = [...history.current.slice(-19), { kind: "copy", made: [p] }];
+        onReveal(p);
+        setAsk({ kind: "rename", items: [{ name: nameOf(p), path: p, kind: "folder", modified: "", mtime: 0, size: 0, isDir: true, ext: "" }] });
+      } catch (e) { setStrip({ state: "done", title: "Não deu para criar a pasta", errors: [{ path: "", message: errText(e) }] }); }
+    },
+    extract: (it: Item) => { if (!busy) make(`Extraindo ${it.name}`, 1, (job) => extract(job, it.path), (out) => `Extraído em ${nameOf(out)}`); },
+    compress: (paths: string[]) => {
+      if (paths.length && !busy) make(`Compactando ${paths.length === 1 ? nameOf(paths[0]) : plural(paths.length, "item", "itens")}`, 1, (job) => compress(job, paths), (out) => `Compactado em ${nameOf(out)}`);
+    },
     /** aviso avulso na mesma faixa (com erro, fica até dispensar) */
     notify: (title: string, error?: string) => setStrip({ state: "done", title, errors: error ? [{ path: "", message: error }] : [] }),
     undo,
@@ -230,7 +257,7 @@ function OpsStrip({ s, onReveal, onCancel, onUndo, onClose }: { s: Strip; onReve
     return (
       <div className="job ops" role="status" aria-live="polite">
         <span className="ico"><LoaderCircle className="spin" size={18} aria-hidden /></span>
-        <span className="ttl">{s.title} · {formatCount(Math.min((p?.done ?? 0) + 1, s.total))} de {formatCount(s.total)}</span>
+        <span className="ttl">{s.title} · {formatCount(Math.min((p?.done ?? 0) + 1, p?.total ?? s.total))} de {formatCount(p?.total ?? s.total)}</span>
         <span className="sub"><span className="cur">{p?.current ? nameOf(p.current) : "Preparando…"}</span><span className="bar"><i style={{ width: `${pct}%` }} /></span>{Math.round(pct)}%</span>
         <span className="acts"><button className="btn ghost" onClick={onCancel}>Cancelar</button></span>
       </div>

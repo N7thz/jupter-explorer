@@ -16,6 +16,8 @@ export type Nav = {
   canBack: boolean; canForward: boolean; canUp: boolean;
   back: () => void; forward: () => void; up: () => void;
   go: (path: string) => void;
+  /** caminho digitado na barra de endereço (pode ser de um arquivo) */
+  goTyped: (path: string) => void;
   openInNewTab: (path: string) => void;
   openFile: (path: string) => void;
 };
@@ -55,19 +57,21 @@ type Props = {
   errors: Map<string, string>;
   previewOn: boolean;
   onTogglePreview: () => void;
+  /** vista desta pasta (lembrada por pasta no App) */
+  view: View;
+  setView: (v: View) => void;
   /** ações do menu de contexto que dependem do app (fixar, converter) */
-  actions: Pick<MenuActions, "isPinned" | "togglePin" | "convert" | "converting" | "cut" | "copyItems" | "paste" | "rename" | "trash">;
+  actions: Pick<MenuActions, "isPinned" | "togglePin" | "convert" | "converting" | "cut" | "copyItems" | "paste" | "rename" | "trash"
+    | "newFolder" | "extract" | "compress" | "showHidden" | "toggleHidden">;
 };
 
-export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, onPick, onSelectAll, query, onQuery, errors, previewOn, onTogglePreview, actions }: Props) {
+export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, onPick, onSelectAll, query, onQuery, errors, previewOn, onTogglePreview, view, setView, actions }: Props) {
   const { path, error, loading, fresh } = folder;
   const scroller = useRef<HTMLDivElement>(null);
   const filter = useRef<HTMLInputElement>(null);
   const cursor = Math.max(0, items.findIndex((it) => it.path === sel.cursor));
   const [density, setDensity] = useState<Density>(() => load<Density>("density", "comfortable"));
   useEffect(() => save("density", density), [density]);
-  const [view, setView] = useState<View>(() => load<View>("view", "list"));
-  useEffect(() => save("view", view), [view]);
   const grid = view === "grid";
   // a grade precisa da largura para saber quantos blocos cabem por linha
   const [width, setWidth] = useState(800);
@@ -79,8 +83,8 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
   }, []);
   const perRow = grid ? Math.max(1, Math.floor((width - 16) / TILE_W)) : 1;
   const rowH = grid ? TILE_H : ROW[density] ?? ROW.comfortable;
-  const live = useRef({ items, cursor, perRow });
-  live.current = { items, cursor, perRow };
+  const live = useRef({ items, cursor, perRow, path });
+  live.current = { items, cursor, perRow, path };
 
   // só as linhas visíveis vão para o DOM; o virtualizador lê os dados atuais pelo ref
   const virtual = useMemo(() => createVirtualizer({
@@ -97,10 +101,24 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
   const rows = useSyncExternalStore(virtual.subscribe, virtual.items);
   useEffect(() => { if (items.length) virtual.scrollToIndex(Math.floor(cursor / perRow), { align: "auto" }); }, [virtual, items, cursor, perRow]);
 
+  // barra de endereço: digitar ou colar um caminho (Ctrl+L, Alt+D, F4 ou clique no espaço livre das migalhas)
+  const [typing, setTyping] = useState<string | null>(null);
+  const addr = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (typing !== null) addr.current?.select(); }, [typing !== null]);
+  useEffect(() => setTyping(null), [path]);
+  const submitAddr = () => {
+    const p = (typing ?? "").trim().replace(/^"(.*)"$/, "$1").replace(/\//g, "\\");
+    setTyping(null);
+    scroller.current?.focus();
+    if (p) nav.goTyped(/^[a-z]:$/i.test(p) ? `${p}\\` : p);
+  };
+
   // Ctrl+F leva ao filtro de qualquer lugar da janela
   useEffect(() => {
     const onDoc = (e: KeyboardEvent) => {
-      if (e.ctrlKey && e.key.toLowerCase() === "f") { e.preventDefault(); filter.current?.select(); }
+      const k = e.key.toLowerCase();
+      if (e.ctrlKey && k === "f") { e.preventDefault(); filter.current?.select(); }
+      else if ((e.ctrlKey && k === "l") || (e.altKey && k === "d") || k === "f4") { e.preventDefault(); setTyping(live.current.path); }
     };
     window.addEventListener("keydown", onDoc);
     return () => window.removeEventListener("keydown", onDoc);
@@ -181,7 +199,13 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
         <button className="ib" aria-label="Voltar" disabled={!nav.canBack} onClick={nav.back}><ChevronLeft {...I} /></button>
         <button className="ib" aria-label="Avançar" disabled={!nav.canForward} onClick={nav.forward}><ChevronRight {...I} /></button>
         <button className="ib" aria-label="Pasta acima" disabled={!nav.canUp} onClick={nav.up}><ArrowUp {...I} /></button>
-        <nav className="crumbs" aria-label="Caminho">
+        {typing !== null ? (
+          <input ref={addr} className="addr" value={typing} onChange={(e) => setTyping(e.target.value)} spellCheck={false} aria-label="Endereço"
+            onKeyDown={(e) => { if (e.key === "Enter") submitAddr(); else if (e.key === "Escape") { setTyping(null); scroller.current?.focus(); } else return; e.preventDefault(); }}
+            onBlur={() => setTyping(null)} />
+        ) : (
+        <nav className="crumbs" aria-label="Caminho" title="Clique no espaço livre (ou Ctrl+L) para digitar um caminho"
+          onClick={(e) => { if (e.target === e.currentTarget) setTyping(path); }}>
           {crumbsOf(path).map(([name, to], i) => (
             <span key={to} className="crumb">
               {i > 0 && <span className="sep"><ChevronRight size={12} strokeWidth={1.5} aria-hidden /></span>}
@@ -189,6 +213,7 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
             </span>
           ))}
         </nav>
+        )}
         <label className="filter">
           <Search {...I} />
           <input ref={filter} value={query} onChange={(e) => onQuery(e.target.value)} onKeyDown={onFilterKey}
@@ -285,7 +310,7 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
                   const on = sel.marked.has(it.path);
                   const err = errors.get(it.path);
                   return (
-                    <div key={it.path} id={`row-${i}`} className={`tile${on ? " sel" : ""}${i === cursor ? " cur" : ""}${fresh.has(it.path) ? " new" : ""}`} role="option"
+                    <div key={it.path} id={`row-${i}`} className={`tile${on ? " sel" : ""}${it.hidden ? " hid" : ""}${i === cursor ? " cur" : ""}${fresh.has(it.path) ? " new" : ""}`} role="option"
                       aria-selected={on} aria-setsize={items.length} aria-posinset={i + 1} title={err ? `${it.name}\nNão converteu: ${err}` : it.name} {...itemEvents(it)}>
                       <span className="pic">
                         {it.kind === "image" || it.kind === "video"
@@ -305,7 +330,7 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
               const on = sel.marked.has(it.path);
               const err = errors.get(it.path);
               return (
-                <div key={it.path} id={`row-${i}`} className={`row${on ? " sel" : ""}${i === cursor ? " cur" : ""}${fresh.has(it.path) ? " new" : ""}${err ? " err" : ""}`} role="option"
+                <div key={it.path} id={`row-${i}`} className={`row${on ? " sel" : ""}${it.hidden ? " hid" : ""}${i === cursor ? " cur" : ""}${fresh.has(it.path) ? " new" : ""}${err ? " err" : ""}`} role="option"
                   aria-selected={on} aria-setsize={items.length} aria-posinset={i + 1}
                   style={{ transform: `translateY(${start}px)` }} {...itemEvents(it)}>
                   <span className="n">

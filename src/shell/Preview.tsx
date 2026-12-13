@@ -3,6 +3,7 @@ import { AppWindow, Copy, ExternalLink, Pin, PinOff, RefreshCw } from "lucide-re
 import { Button } from "@ui-sdk/react/button";
 import { convertTargets } from "../api/convert";
 import { type FileInfo, fileInfo, openWith } from "../api/preview";
+import { cancelTransfer, type DirSize, dirSize } from "../api/fileops";
 import type { Kind } from "./data";
 import { crumbsOf, formatDate, type Item } from "./folder";
 import { formatCount, formatSize } from "./format";
@@ -93,6 +94,24 @@ export function Preview({ item, many, ...rest }: Props) {
   return <Single key={key} item={item} fast={last.current.fast} {...rest} />;
 }
 
+/** Sob demanda (pasta grande leva tempo e mexe no disco); sair da pasta cancela a soma. */
+function FolderSize({ path }: { path: string }) {
+  const [s, setS] = useState<DirSize | "busy" | string | null>(null);
+  const job = useRef(0);
+  useEffect(() => () => { if (job.current) cancelTransfer(job.current).catch(() => {}); }, []);
+  const run = () => {
+    job.current = (Date.now() % 1e9) | 0;
+    setS("busy");
+    dirSize(job.current, path).then(setS, (e) => setS(String(e))).finally(() => { job.current = 0; });
+  };
+  if (s === null) return <button className="linkish" onClick={run}>Calcular</button>;
+  if (s === "busy") return <span className="pv-busy">Somando…</span>;
+  if (typeof s === "string") return <span title={s}>Não deu para somar</span>;
+  return <span title={s.denied ? `${formatCount(s.denied)} pastas sem permissão ficaram de fora` : undefined}>
+    {formatSize(s.bytes)} · {formatCount(s.files)} {s.files === 1 ? "arquivo" : "arquivos"}, {formatCount(s.dirs)} {s.dirs === 1 ? "pasta" : "pastas"}{s.denied ? " (parcial)" : ""}
+  </span>;
+}
+
 function Single({ item, onOpen, pinned, onTogglePin, onConvert, converting, fast }: Omit<Props, "item" | "many"> & { item: Item; fast: boolean }) {
   const [info, setInfo] = useState<FileInfo | null>(null);
   const [media, setMedia] = useState<MediaMeta>({});
@@ -122,6 +141,7 @@ function Single({ item, onOpen, pinned, onTogglePin, onConvert, converting, fast
         {!item.isDir && <Conv files={[item]} onConvert={onConvert} converting={converting} />}
         <dl className="meta">
           {!item.isDir && <><dt>Tamanho</dt><dd>{formatSize(item.size)}</dd></>}
+          {item.isDir && <><dt>Tamanho</dt><dd><FolderSize path={item.path} /></dd></>}
           {media.dims && <><dt>Dimensões</dt><dd>{media.dims}</dd></>}
           {Number.isFinite(media.duration) && <><dt>Duração</dt><dd>{formatDuration(media.duration!)}</dd></>}
           {info && <><dt>Criado</dt><dd>{formatDate(info.created)}</dd></>}

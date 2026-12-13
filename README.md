@@ -5,7 +5,9 @@ Explorador de arquivos pessoal para **Windows 10/11**, feito com Tauri 2 + React
 ## O que faz
 
 - **Navegar pastas.** A lista em colunas é virtualizada e aguenta milhares de itens. Tem abas (Ctrl+T, Ctrl+W, Ctrl+Tab), fixados, recentes, discos com espaço livre e filtro da pasta. A pasta aberta é observada ao vivo e destaca arquivos novos. Dá para escolher linhas confortáveis ou compactas, ou ver em grade com miniaturas.
-- **Organizar arquivos.** Recortar, copiar e colar (Ctrl+X/C/V, também entre abas), renomear (F2, inclusive vários de uma vez substituindo texto ou numerando) e mover para a Lixeira (Delete). Nada é apagado de vez: apagar vai para a Lixeira do Windows, e Ctrl+Z desfaz a última operação (devolve da Lixeira, desfaz o renomear, devolve o que foi movido, e manda cópias para a Lixeira). Mover ou apagar vários itens pede confirmação.
+- **Endereço e preferências.** Ctrl+L (ou Alt+D, F4, ou clique no espaço livre das migalhas) abre o endereço para digitar ou colar um caminho, inclusive de rede (`\\pc\pasta`); caminho de arquivo abre a pasta dele com o arquivo selecionado. Ordem e vista (lista ou grade) ficam lembradas por pasta. Ctrl+H mostra os itens ocultos e de sistema, esmaecidos.
+- **Compactados e tamanho de pasta.** Extrair ZIP, 7z, tar e tar.gz numa pasta nova ao lado e compactar a seleção em ZIP, com progresso, Cancelar e Ctrl+Z. A prévia de uma pasta soma o tamanho dela sob demanda.
+- **Organizar arquivos.** Nova pasta (Ctrl+Shift+N, já abrindo o renomear), recortar, copiar e colar (Ctrl+X/C/V, também entre abas), renomear (F2, inclusive vários de uma vez substituindo texto ou numerando) e mover para a Lixeira (Delete). Nada é apagado de vez: apagar vai para a Lixeira do Windows, e Ctrl+Z desfaz a última operação (devolve da Lixeira, desfaz o renomear, devolve o que foi movido, e manda cópias para a Lixeira). Mover ou apagar vários itens pede confirmação.
 - **Clique direito e arrastar.** O menu de contexto abre, abre com…, converte, copia o caminho, fixa, mostra no Explorer e abre as Propriedades do Windows. Arquivos arrastados para outro programa (Explorer, Discord, VS Code) vão como cópia, nunca movidos.
 - **Buscar em todos os discos (Ctrl+K).** Busca por nome e caminho, sem diferenciar maiúsculas nem acentos, com filtros por tipo e por disco e o tempo da busca visível. Filtros digitados junto do texto: `>100mb`, `<1kb`, `ext:jpg,png`, `modificado:hoje`, `modificado:semana`, `modificado:mês`. Começando com `>`, o painel lista comandos (nova aba, ir para Downloads, mostrar a prévia, desfazer…).
   - Sem o serviço, o app varre os discos em segundo plano e salva o índice em `%LOCALAPPDATA%\Jupter\index`.
@@ -32,6 +34,9 @@ Explorador de arquivos pessoal para **Windows 10/11**, feito com Tauri 2 + React
 | Lista | Ctrl+X / Ctrl+C / Ctrl+V | recortar / copiar / colar |
 | Lista | F2 / Delete | renomear / mandar para a Lixeira |
 | Janela | Ctrl+Z | desfazer a última operação |
+| Janela | Ctrl+L / Alt+D / F4 | digitar um caminho |
+| Janela | Ctrl+Shift+N | nova pasta |
+| Janela | Ctrl+H | mostrar / esconder ocultos |
 | Janela | Ctrl+P | mostrar / esconder a prévia |
 | Abas | Ctrl+T, Ctrl+W, Ctrl+Tab | nova, fechar, próxima |
 | Busca | Ctrl+K | abrir |

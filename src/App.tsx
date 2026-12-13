@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Drive, defaultExplorerState, knownFolders, listDrives, openPath, setDefaultExplorer, startupFolder } from "./api/system";
 import { listen } from "@tauri-apps/api/event";
 import { TitleBar } from "./TitleBar";
+import { listDir } from "./api/fs";
 import { crumbsOf, type Item, parentOf, type Sort, sortItems } from "./shell/folder";
 import { Main, type Nav } from "./shell/Main";
 import { Preview } from "./shell/Preview";
@@ -16,6 +17,9 @@ import * as T from "./shell/tabs";
 import { useFolder } from "./shell/useFolder";
 
 const RECENT_MAX = 8;
+const PREFS_MAX = 500;
+type View = "list" | "grid";
+type FolderPrefs = { sort?: Sort; view?: View };
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 export default function App() {
@@ -70,9 +74,26 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
   const tab = T.activeTab(tabs);
   const path = T.pathOf(tab);
   const home = known?.home ?? "C:\\";
-  const folder = useFolder(path);
+  const [showHidden, setShowHidden] = useState(() => load<boolean>("hidden", false));
+  useEffect(() => save("hidden", showHidden), [showHidden]);
+  const folder = useFolder(path, showHidden);
 
-  const [sort, setSort] = useState<Sort>({ col: "name", desc: false });
+  // ordem e vista lembradas por pasta; pasta nova herda a última vista usada
+  const [prefs, setPrefs] = useState<Record<string, FolderPrefs>>(() => load("folderPrefs", {}));
+  useEffect(() => save("folderPrefs", prefs), [prefs]);
+  const [lastView, setLastView] = useState<View>(() => load<View>("view", "list"));
+  useEffect(() => save("view", lastView), [lastView]);
+  const here = prefs[path.toLowerCase()] ?? {};
+  const sort: Sort = here.sort ?? { col: "name", desc: false };
+  const view: View = here.view ?? lastView;
+  const setPref = (p: FolderPrefs) => setPrefs((all) => {
+    const key = path.toLowerCase();
+    const { [key]: old, ...rest } = all;
+    // a mais recente vai para o fim; guarda só as últimas PREFS_MAX pastas
+    return Object.fromEntries([...Object.entries(rest).slice(-(PREFS_MAX - 1)), [key, { ...old, ...p }]]);
+  });
+  const setSort = (s: Sort) => setPref({ sort: s });
+  const setView = (v: View) => { setLastView(v); setPref({ view: v }); };
   const [query, setQuery] = useState("");
   const sorted = useMemo(() => sortItems(folder.items, sort), [folder.items, sort]);
   const items = useMemo(() => filterByName(sorted, query), [sorted, query]);
@@ -145,6 +166,8 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
     forward: () => upd(T.forward),
     up: () => { const p = parentOf(path); if (p) upd((s) => T.go(s, p)); },
     go: (p) => upd((s) => T.go(s, p)),
+    // caminho digitado: pasta abre; arquivo abre a pasta dele com ele selecionado
+    goTyped: (p) => listDir(p).then(() => upd((s) => T.go(s, p)), (e) => (String(e).startsWith("Não é uma pasta") ? reveal(p) : upd((s) => T.go(s, p)))),
     openInNewTab: (p) => upd((s) => T.open(s, p, true)),
     openFile,
   };
@@ -164,6 +187,8 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
       else if (e.altKey && k === "arrowright") nav.forward();
       else if (e.altKey && k === "arrowup") nav.up();
       else if (k === "f5") folder.reload();
+      else if (e.ctrlKey && k === "h") setShowHidden((v) => !v);
+      else if (e.ctrlKey && e.shiftKey && k === "n") live.current.ops.newFolder(T.pathOf(tab));
       else if (e.ctrlKey && k === "z" && !(e.target instanceof HTMLInputElement)) live.current.ops.undo();
       else if (e.ctrlKey && k === "p") setPreviewOn((v) => !v); // Ctrl+P também tira a impressão do WebView
       else return;
@@ -193,6 +218,8 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
     { id: "close", label: "Fechar aba", hint: "Ctrl+W", run: () => upd((s) => T.close(s, tab.id, home)) },
     { id: "preview", label: previewOn ? "Esconder a prévia" : "Mostrar a prévia", hint: "Ctrl+P", run: () => setPreviewOn((v) => !v) },
     { id: "reload", label: "Atualizar a pasta", hint: "F5", run: folder.reload },
+    { id: "new-folder", label: "Nova pasta", hint: "Ctrl+Shift+N", keywords: "criar", run: () => ops.newFolder(path) },
+    { id: "hidden", label: showHidden ? "Esconder itens ocultos" : "Mostrar itens ocultos", hint: "Ctrl+H", keywords: "sistema", run: () => setShowHidden((v) => !v) },
     { id: "up", label: "Pasta acima", hint: "Alt+↑", keywords: "subir", run: nav.up },
     { id: "undo", label: "Desfazer a última operação", hint: "Ctrl+Z", run: ops.undo },
     { id: "default-explorer", label: isDefault ? "Voltar a abrir pastas no Explorer do Windows" : "Usar o Jupter como explorador padrão",
@@ -220,9 +247,10 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
       <Main folder={folder} nav={nav} unplugged={unplugged} items={items} total={sorted.length} sort={sort} onSort={setSort}
         sel={sel} onPick={onPick} onSelectAll={() => setSel((s) => selectAll(s, paths))}
         query={query} onQuery={setQuery} errors={conv.errors}
-        previewOn={previewOn} onTogglePreview={() => setPreviewOn((v) => !v)}
+        previewOn={previewOn} onTogglePreview={() => setPreviewOn((v) => !v)} view={view} setView={setView}
         actions={{ isPinned, togglePin, convert: conv.start, converting: conv.busy,
-          cut: ops.cut, copyItems: ops.copy, paste: ops.clip ? ops.paste : undefined, rename: ops.rename, trash: ops.trash }} />
+          cut: ops.cut, copyItems: ops.copy, paste: ops.clip ? ops.paste : undefined, rename: ops.rename, trash: ops.trash,
+          newFolder: ops.newFolder, extract: ops.extract, compress: ops.compress, showHidden, toggleHidden: () => setShowHidden((v) => !v) }} />
       {previewOn && <Preview item={marked.length > 1 ? undefined : cursorItem} many={marked.length > 1 ? marked : undefined}
         onOpen={(it: Item) => (it.isDir ? nav.go : openFile)(it.path)}
         pinned={!!cursorItem && isPinned(cursorItem.path)}

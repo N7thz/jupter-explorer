@@ -1,7 +1,7 @@
 import type { Entry } from "../api/fs";
 import type { Kind } from "./data";
 
-export type Item = { name: string; path: string; kind: Kind; modified: string; mtime: number; size: number; isDir: boolean; ext: string };
+export type Item = { name: string; path: string; kind: Kind; modified: string; mtime: number; size: number; isDir: boolean; ext: string; hidden?: boolean };
 
 const EXT: Record<string, Kind> = {};
 const add = (k: Kind, list: string) => list.split(" ").forEach((e) => (EXT[e] = k));
@@ -29,14 +29,13 @@ export function formatDate(ms: number | null): string {
 
 const byName = new Intl.Collator("pt-BR", { numeric: true, sensitivity: "base" });
 
-/** Entradas do list_dir → itens da lista, sem ocultos/sistema e sem ordem (use sortItems). */
-export function toItems(entries: Entry[]): Item[] {
-  // shortcut: ocultos e de sistema sempre escondidos; opção "mostrar ocultos" quando alguém pedir
+/** Entradas do list_dir → itens da lista, sem ocultos/sistema (a não ser com `showHidden`) e sem ordem (use sortItems). */
+export function toItems(entries: Entry[], showHidden = false): Item[] {
   return entries
-    .filter((e) => !e.hidden)
+    .filter((e) => showHidden || !e.hidden)
     .map((e) => ({
       name: e.name, path: e.path, kind: kindOf(e.isDir, e.ext), modified: formatDate(e.modified),
-      mtime: e.modified ?? 0, size: e.size, isDir: e.isDir, ext: e.ext,
+      mtime: e.modified ?? 0, size: e.size, isDir: e.isDir, ext: e.ext, hidden: e.hidden,
     }));
 }
 
@@ -60,6 +59,8 @@ export function sortItems(items: Item[], { col, desc }: Sort): Item[] {
 /** "D:\estudos\fotos" → [["D:", "D:\"], ["estudos", "D:\estudos"], ["fotos", "D:\estudos\fotos"]] */
 export function crumbsOf(path: string): [string, string][] {
   const parts = path.replace(/\\+$/, "").split("\\").filter(Boolean);
+  // rede: "\\pc\fotos" é a raiz, como "D:"
+  if (path.startsWith("\\\\") && parts.length >= 2) parts.splice(0, 2, `\\\\${parts[0]}\\${parts[1]}`);
   return parts.map((p, i) => [p, i === 0 ? `${p}\\` : parts.slice(0, i + 1).join("\\")]);
 }
 

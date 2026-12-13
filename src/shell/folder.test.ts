@@ -8,6 +8,9 @@ test("migalhas e pasta acima", () => {
   expect(parentOf("D:\\estudos\\fotos")).toBe("D:\\estudos");
   expect(parentOf("D:\\estudos")).toBe("D:\\");
   expect(parentOf("D:\\")).toBeNull();
+  expect(crumbsOf("\\\\pc\\fotos\\2024")).toEqual([["\\\\pc\\fotos", "\\\\pc\\fotos\\"], ["2024", "\\\\pc\\fotos\\2024"]]);
+  expect(parentOf("\\\\pc\\fotos\\2024")).toBe("\\\\pc\\fotos\\");
+  expect(parentOf("\\\\pc\\fotos")).toBeNull();
 });
 
 test("tipo pela extensão", () => {
@@ -20,6 +23,7 @@ test("pastas primeiro, ordem natural, sem ocultos", () => {
   const e = (name: string, isDir = false, hidden = false) => ({ name, path: `C:\\${name}`, isDir, size: 1, modified: 0, ext: name.split(".")[1] ?? "", hidden });
   const items = sortItems(toItems([e("img10.jpg"), e("img2.jpg"), e("Zeta", true), e("desktop.ini", false, true), e("alfa", true)]), { col: "name", desc: false });
   expect(items.map((i) => i.name)).toEqual(["alfa", "Zeta", "img2.jpg", "img10.jpg"]);
+  expect(toItems([e("desktop.ini", false, true)], true).map((i) => i.hidden)).toEqual([true]);
 });
 
 test("ordenar por tamanho decrescente mantém pastas no topo", () => {

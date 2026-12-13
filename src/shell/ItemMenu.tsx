@@ -1,4 +1,4 @@
-import { AppWindow, ChevronRight, ClipboardPaste, Copy, CopyPlus, Pencil, Scissors, Trash2, ExternalLink, FolderOpen, FolderSearch, Info, LayoutGrid, List, Pin, PinOff, PlusSquare, RefreshCw, RotateCw } from "lucide-react";
+import { AppWindow, ChevronRight, ClipboardPaste, Copy, CopyPlus, Eye, EyeOff, FileArchive, FolderPlus, PackageOpen, Pencil, Scissors, Trash2, ExternalLink, FolderOpen, FolderSearch, Info, LayoutGrid, List, Pin, PinOff, PlusSquare, RefreshCw, RotateCw } from "lucide-react";
 import { MenuContent, MenuItem, MenuItemIcon, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger } from "@ui-sdk/react/menu";
 import { useEffect, useState } from "react";
 import { convertTargets } from "../api/convert";
@@ -27,11 +27,18 @@ export type MenuActions = {
   paste?: (dest: string) => void;
   rename: (items: Item[]) => void;
   trash: (items: Item[]) => void;
+  newFolder: (dir: string) => void;
+  extract: (it: Item) => void;
+  compress: (paths: string[]) => void;
+  showHidden: boolean;
+  toggleHidden: () => void;
   /** mostra a falha de uma ação (o arquivo sumiu, sem permissão) */
   fail: (msg: string) => void;
 };
 
 const copy = (text: string) => navigator.clipboard.writeText(text);
+/** o que o extract do Rust sabe abrir */
+const EXTRACTABLE = /\.(zip|7z|tar|tgz|tar\.gz)$/i;
 
 /** Menu do clique direito: itens selecionados, ou a pasta quando o clique foi na área vazia. */
 /** "Converter todos os .heic (12)" para as extensões conversíveis da pasta, as mais comuns primeiro. */
@@ -82,6 +89,7 @@ export function ItemMenu({ items, folder, all, a }: { items: Item[]; folder: str
     <MenuContent className="menu">
       {!items.length ? (
         <>
+          <Act icon={<FolderPlus {...I} />} label="Nova pasta" onSelect={() => a.newFolder(folder)} />
           <Act icon={<RotateCw {...I} />} label="Atualizar" onSelect={a.reload} />
           <Act icon={<PlusSquare {...I} />} label="Abrir em nova aba" onSelect={() => a.openInNewTab(folder)} />
           {a.paste && <Act icon={<ClipboardPaste {...I} />} label="Colar" onSelect={() => a.paste!(folder)} />}
@@ -91,6 +99,7 @@ export function ItemMenu({ items, folder, all, a }: { items: Item[]; folder: str
           {a.view === "grid"
             ? <Act icon={<List {...I} />} label="Ver como lista" onSelect={() => a.setView("list")} />
             : <Act icon={<LayoutGrid {...I} />} label="Ver como grade" onSelect={() => a.setView("grid")} />}
+          <Act icon={a.showHidden ? <EyeOff {...I} /> : <Eye {...I} />} label={a.showHidden ? "Esconder itens ocultos" : "Mostrar itens ocultos"} onSelect={a.toggleHidden} />
         </>
       ) : (
         <>
@@ -109,6 +118,8 @@ export function ItemMenu({ items, folder, all, a }: { items: Item[]; folder: str
               </MenuSubContent>
             </MenuSub>
           )}
+          {one && EXTRACTABLE.test(one.name) && <Act icon={<PackageOpen {...I} />} label="Extrair aqui" onSelect={() => a.extract(one)} />}
+          <Act icon={<FileArchive {...I} />} label="Compactar em ZIP" onSelect={() => a.compress(items.map((i) => i.path))} />
           <MenuSeparator className="msep" />
           <Act icon={<Scissors {...I} />} label="Recortar" onSelect={() => a.cut(items.map((i) => i.path))} />
           <Act icon={<CopyPlus {...I} />} label="Copiar" onSelect={() => a.copyItems(items.map((i) => i.path))} />

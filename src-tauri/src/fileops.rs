@@ -247,6 +247,228 @@ pub fn cancel_transfer(ops: State<'_, OpsState>, job: u32) {
     }
 }
 
+/// Cria "Nova pasta" (ou "Nova pasta (2)"…) em `dir` e devolve o caminho.
+#[tauri::command]
+pub fn create_folder(dir: String) -> Result<String, String> {
+    let dir = PathBuf::from(&dir);
+    if !dir.is_dir() {
+        return Err("A pasta não existe mais.".into());
+    }
+    let to = free_name(&dir, "Nova pasta");
+    std::fs::create_dir(&to).map_err(|e| io_msg(&e))?;
+    Ok(to.to_string_lossy().into_owned())
+}
+
+/// Registra um trabalho cancelável (mesmo `cancel_transfer`) e o tira da lista ao terminar.
+async fn job<T: Send + 'static>(ops: &OpsState, job: u32, f: impl FnOnce(Arc<AtomicBool>) -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    let stop = Arc::new(AtomicBool::new(false));
+    ops.jobs.lock().unwrap().insert(job, stop.clone());
+    let r = tauri::async_runtime::spawn_blocking(move || f(stop)).await.map_err(|e| e.to_string());
+    ops.jobs.lock().unwrap().remove(&job);
+    r?
+}
+
+const CANCELLED: &str = "Cancelado.";
+
+/// Extrai ZIP, 7z, tar e tar.gz para uma pasta nova ao lado ("fotos.zip" → "fotos", ou "fotos (2)").
+/// Entradas que tentam sair da pasta ("..\", caminho absoluto) são ignoradas. Falhou ou cancelou: a pasta sai.
+#[tauri::command]
+pub async fn extract(app: AppHandle, ops: State<'_, OpsState>, job: u32, path: String) -> Result<String, String> {
+    self::job(&ops, job, move |stop| {
+        let src = PathBuf::from(&path);
+        let dir = src.parent().ok_or("Arquivo sem pasta.")?;
+        let lower = path.to_lowercase();
+        let ext = ["tar.gz", "tgz", "tar", "zip", "7z"]
+            .into_iter()
+            .find(|e| lower.ends_with(&format!(".{e}")))
+            .ok_or("Ainda não sei extrair este formato (ZIP, 7z, tar e tar.gz).")?;
+        let name = src.file_name().ok_or("Arquivo sem nome.")?.to_string_lossy().into_owned();
+        let stem = &name[..name.len() - ext.len() - 1];
+        let stem = if stem.is_empty() { "Extraído" } else { stem };
+        let out = free_name(dir, stem);
+        std::fs::create_dir(&out).map_err(|e| io_msg(&e))?;
+        let tick = |done: usize, total: usize, current: &str| {
+            let _ = app.emit("ops-progress", Progress { job, done, total, current: current.to_string() });
+        };
+        let r = unpack(&src, &lower, &out, &stop, tick);
+        if r.is_err() {
+            let _ = std::fs::remove_dir_all(&out);
+        }
+        r.map(|()| out.to_string_lossy().into_owned())
+    })
+    .await
+}
+
+fn unpack(src: &Path, lower: &str, out: &Path, stop: &AtomicBool, tick: impl Fn(usize, usize, &str)) -> Result<(), String> {
+    use std::io::Read;
+    let open = || std::fs::File::open(src).map(std::io::BufReader::new).map_err(|e| io_msg(&e));
+    let broken = |e: &dyn std::fmt::Display| format!("Não deu para extrair: protegido por senha ou corrompido ({e}).");
+    let cancelled = || stop.load(Ordering::Relaxed);
+    if lower.ends_with(".zip") {
+        let mut zip = zip::ZipArchive::new(open()?).map_err(|e| broken(&e))?;
+        let total = zip.len();
+        for i in 0..total {
+            if cancelled() {
+                return Err(CANCELLED.into());
+            }
+            let mut f = zip.by_index(i).map_err(|e| broken(&e))?;
+            let Some(rel) = f.enclosed_name() else { continue };
+            tick(i, total, &rel.to_string_lossy());
+            let to = out.join(rel);
+            if f.is_dir() {
+                std::fs::create_dir_all(&to).map_err(|e| io_msg(&e))?;
+            } else {
+                if let Some(p) = to.parent() {
+                    std::fs::create_dir_all(p).map_err(|e| io_msg(&e))?;
+                }
+                let mut w = std::fs::File::create(&to).map_err(|e| io_msg(&e))?;
+                std::io::copy(&mut f, &mut w).map_err(|e| broken(&e))?;
+            }
+        }
+        return Ok(());
+    }
+    if lower.ends_with(".7z") {
+        let total = sevenz_rust2::Archive::open(src).map(|a| a.files.len()).map_err(|e| broken(&e))?;
+        let mut done = 0;
+        let r = sevenz_rust2::decompress_file_with_extract_fn(src, out, |entry, reader, dest| {
+            if cancelled() {
+                return Ok(false); // false para a leitura
+            }
+            tick(done, total, &entry.name);
+            done += 1;
+            // a biblioteca recusa "..", mas não caminho absoluto: confere que fica dentro de `out`
+            if !is_inside(dest, out) {
+                return Ok(true);
+            }
+            sevenz_rust2::default_entry_extract_fn(entry, reader, dest)
+        });
+        return if cancelled() { Err(CANCELLED.into()) } else { r.map_err(|e| broken(&e)) };
+    }
+    let reader: Box<dyn Read> = if lower.ends_with(".tar") { Box::new(open()?) } else { Box::new(flate2::read::GzDecoder::new(open()?)) };
+    let mut tar = tar::Archive::new(reader);
+    for (i, entry) in tar.entries().map_err(|e| broken(&e))?.enumerate() {
+        if cancelled() {
+            return Err(CANCELLED.into());
+        }
+        let mut entry = entry.map_err(|e| broken(&e))?;
+        // tar não diz o total sem ler tudo: a barra mostra só a contagem
+        tick(i, i + 1, &String::from_utf8_lossy(&entry.path_bytes()));
+        // unpack_in recusa o que sairia da pasta
+        entry.unpack_in(out).map_err(|e| broken(&e))?;
+    }
+    Ok(())
+}
+
+/// Compacta os itens num ZIP ao lado do primeiro: "item.zip" para um só, "pasta.zip" para vários.
+#[tauri::command]
+pub async fn compress(app: AppHandle, ops: State<'_, OpsState>, job: u32, paths: Vec<String>) -> Result<String, String> {
+    self::job(&ops, job, move |stop| {
+        let first = PathBuf::from(paths.first().ok_or("Nada para compactar.")?);
+        let dir = first.parent().ok_or("Não dá para compactar a raiz de um disco.")?.to_path_buf();
+        let base = if paths.len() == 1 { first.file_name() } else { dir.file_name() };
+        let base = base.map_or("Arquivos".into(), |n| n.to_string_lossy().into_owned());
+        // lista primeiro: dá o total da barra e evita compactar o próprio zip
+        let mut files: Vec<(PathBuf, String)> = Vec::new();
+        for p in &paths {
+            let p = PathBuf::from(p);
+            let name = p.file_name().ok_or("Não dá para compactar a raiz de um disco.")?.to_string_lossy().into_owned();
+            walk(&p, &name, &mut files, &stop)?;
+        }
+        let out = free_name(&dir, &format!("{base}.zip"));
+        let r = write_zip(&out, &files, &stop, |done, current| {
+            let _ = app.emit("ops-progress", Progress { job, done, total: files.len(), current: current.to_string() });
+        });
+        if r.is_err() {
+            let _ = std::fs::remove_file(&out);
+        }
+        r.map(|()| out.to_string_lossy().into_owned())
+    })
+    .await
+}
+
+/// (caminho no disco, nome dentro do zip com "/"); pasta vazia entra como "nome/".
+fn walk(p: &Path, rel: &str, out: &mut Vec<(PathBuf, String)>, stop: &AtomicBool) -> Result<(), String> {
+    if stop.load(Ordering::Relaxed) {
+        return Err(CANCELLED.into());
+    }
+    let meta = std::fs::symlink_metadata(p).map_err(|e| format!("{}: {}", p.display(), io_msg(&e)))?;
+    if meta.is_dir() {
+        let mut any = false;
+        for e in std::fs::read_dir(p).map_err(|e| format!("{}: {}", p.display(), io_msg(&e)))? {
+            let e = e.map_err(|e| io_msg(&e))?;
+            any = true;
+            walk(&e.path(), &format!("{rel}/{}", e.file_name().to_string_lossy()), out, stop)?;
+        }
+        if !any {
+            out.push((p.to_path_buf(), format!("{rel}/")));
+        }
+    } else if meta.is_file() {
+        out.push((p.to_path_buf(), rel.to_string()));
+    }
+    Ok(())
+}
+
+fn write_zip(out: &Path, files: &[(PathBuf, String)], stop: &AtomicBool, tick: impl Fn(usize, &str)) -> Result<(), String> {
+    let f = std::fs::File::options().write(true).create_new(true).open(out).map_err(|e| io_msg(&e))?;
+    let mut zip = zip::ZipWriter::new(std::io::BufWriter::new(f));
+    let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated).large_file(true);
+    let fail = |e: &dyn std::fmt::Display| format!("Falha ao compactar: {e}");
+    for (i, (path, name)) in files.iter().enumerate() {
+        if stop.load(Ordering::Relaxed) {
+            return Err(CANCELLED.into());
+        }
+        tick(i, name);
+        if let Some(dir) = name.strip_suffix('/') {
+            zip.add_directory(dir, opts).map_err(|e| fail(&e))?;
+            continue;
+        }
+        zip.start_file(name.as_str(), opts).map_err(|e| fail(&e))?;
+        let mut src = std::fs::File::open(path).map_err(|e| format!("{}: {}", path.display(), io_msg(&e)))?;
+        std::io::copy(&mut src, &mut zip).map_err(|e| fail(&e))?;
+    }
+    zip.finish().map_err(|e| fail(&e))?;
+    Ok(())
+}
+
+#[derive(Serialize, Default)]
+pub struct DirSize {
+    bytes: u64,
+    files: u64,
+    dirs: u64,
+    /// subpastas sem permissão (o total fica menor que o real)
+    denied: u64,
+}
+
+/// Soma o tamanho da pasta e de tudo dentro dela. Não segue junções nem links.
+#[tauri::command]
+pub async fn dir_size(ops: State<'_, OpsState>, job: u32, path: String) -> Result<DirSize, String> {
+    self::job(&ops, job, move |stop| {
+        let mut s = DirSize::default();
+        let mut stack = vec![PathBuf::from(path)];
+        while let Some(d) = stack.pop() {
+            if stop.load(Ordering::Relaxed) {
+                return Err(CANCELLED.into());
+            }
+            let Ok(rd) = std::fs::read_dir(&d) else {
+                s.denied += 1;
+                continue;
+            };
+            for e in rd.flatten() {
+                let Ok(m) = std::fs::symlink_metadata(e.path()) else { continue };
+                if m.is_dir() {
+                    s.dirs += 1;
+                    stack.push(e.path());
+                } else if m.is_file() {
+                    s.files += 1;
+                    s.bytes += m.len();
+                }
+            }
+        }
+        Ok(s)
+    })
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -279,6 +501,34 @@ mod tests {
         rt.unwrap();
         assert_eq!(std::fs::read_to_string(&f).unwrap(), "oi");
         std::fs::remove_file(&f).unwrap();
+    }
+
+    #[test]
+    fn compacta_e_extrai() {
+        let base = std::env::temp_dir().join(format!("jupter-zip-{}", std::process::id()));
+        let src = base.join("fotos");
+        std::fs::create_dir_all(src.join("vazia")).unwrap();
+        std::fs::write(src.join("a.txt"), "oi").unwrap();
+        let stop = AtomicBool::new(false);
+        let mut files = vec![];
+        walk(&src, "fotos", &mut files, &stop).unwrap();
+        assert_eq!(files.len(), 2);
+        let zip = base.join("fotos.zip");
+        write_zip(&zip, &files, &stop, |_, _| {}).unwrap();
+        let out = base.join("saida");
+        std::fs::create_dir(&out).unwrap();
+        unpack(&zip, "fotos.zip", &out, &stop, |_, _, _| {}).unwrap();
+        assert_eq!(std::fs::read_to_string(out.join("fotos").join("a.txt")).unwrap(), "oi");
+        assert!(out.join("fotos").join("vazia").is_dir());
+        // zip com "..": a entrada é ignorada, nada sai da pasta
+        let evil = base.join("evil.zip");
+        let mut w = zip::ZipWriter::new(std::fs::File::create(&evil).unwrap());
+        w.start_file("../fora.txt", zip::write::SimpleFileOptions::default()).unwrap();
+        std::io::Write::write_all(&mut w, b"x").unwrap();
+        w.finish().unwrap();
+        unpack(&evil, "evil.zip", &out, &stop, |_, _, _| {}).unwrap();
+        assert!(!base.join("fora.txt").exists());
+        std::fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]

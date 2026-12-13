@@ -14,7 +14,7 @@ const classify = (msg: string): FolderError => ({
 const FRESH_MS = 2600; // igual à animação .row.new
 
 /** Lista a pasta, observa mudanças nela e destaca o que aparece enquanto está aberta. */
-export function useFolder(path: string) {
+export function useFolder(path: string, showHidden = false) {
   const [items, setItems] = useState<Item[]>([]);
   /** pasta dos itens na tela (durante o carregamento ainda é a anterior): chave do fade da lista */
   const [shown, setShown] = useState(path);
@@ -30,7 +30,7 @@ export function useFolder(path: string) {
     listDir(path)
       .then((e) => {
         if (id !== req.current) return;
-        const next = toItems(e);
+        const next = toItems(e, showHidden);
         if (live && known.current) {
           const added = next.filter((it) => !known.current!.has(it.path)).map((it) => it.path);
           if (added.length) {
@@ -49,7 +49,7 @@ export function useFolder(path: string) {
         setError(classify(String(e)));
       })
       .finally(() => { if (id === req.current) setLoading(false); });
-  }, [path]);
+  }, [path, showHidden]);
 
   useEffect(() => {
     read(false);
