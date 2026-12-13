@@ -1,4 +1,5 @@
 import { type ComponentProps, type MutableRefObject, useEffect, useMemo, useRef, useState } from "react";
+import { is } from "./keys";
 import { useLayout } from "./columns";
 import { crumbsOf, type Item, type Sort, sortItems } from "./folder";
 import { groupItems } from "./groups";
@@ -127,11 +128,10 @@ export function useDual({ tabs, setTabs, showHidden, cursor, want, setSel, chose
       const { toggle, swap, other, otherPath, chosen, send } = live.current;
       const t = e.target as Element | null;
       if (t?.closest?.("[role=dialog], .pane2")) return;
-      const plain = !e.ctrlKey && !e.altKey && !e.shiftKey;
-      if (e.key === "F3" && plain) toggle();
-      else if (!other || !otherPath || !plain) return;
-      else if (e.key === "Tab" && !(t instanceof HTMLInputElement)) swap();
-      else if (e.key === "F5" || e.key === "F6") send(chosen, otherPath, e.key === "F5" ? "copy" : "move");
+      if (is(e, "dual")) toggle();
+      else if (!other || !otherPath) return;
+      else if (is(e, "dualSwap") && !(t instanceof HTMLInputElement)) swap();
+      else if (is(e, "dualCopy") || is(e, "dualMove")) send(chosen, otherPath, is(e, "dualCopy") ? "copy" : "move");
       else return;
       e.preventDefault();
       e.stopPropagation();

@@ -10,6 +10,7 @@ import type { Item } from "./folder";
 import { formatCount } from "./format";
 import { LABEL, useTargets } from "./Preview";
 import { QuickItems, type QuickActions } from "./Quick";
+import { CustomItems } from "./CustomMenu";
 import { TagMenu } from "./TagViews";
 import { virtualOf } from "./saved";
 
@@ -128,6 +129,7 @@ export function ItemMenu({ items, folder, all, a }: { items: Item[]; folder: str
           {one && EXTRACTABLE.test(one.name) && <Act icon={<PackageOpen {...I} />} label="Extrair aqui" onSelect={() => a.extract(one)} />}
           <Act icon={<FileArchive {...I} />} label="Compactar em ZIP" onSelect={() => a.compress(items.map((i) => i.path))} />
           <QuickItems items={items} q={a.quick} />
+          <CustomItems items={items} onFail={a.fail} />
           <TagMenu items={items} />
           <MenuSeparator className="msep" />
           <Act icon={<Scissors {...I} />} label="Recortar" onSelect={() => a.cut(items.map((i) => i.path))} />

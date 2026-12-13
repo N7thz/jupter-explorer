@@ -25,6 +25,7 @@ import { useFolder } from "./shell/useFolder";
 import { useSpring } from "./shell/spring";
 import { isMainWindow, openWindow, windowFolder } from "./shell/windows";
 import { expandPath } from "./api/nav";
+import { hint, is } from "./shell/keys";
 
 const RECENT_MAX = 8;
 const PREFS_MAX = 500;
@@ -185,8 +186,8 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
     want.current = p;
     upd((s) => T.go(s, dir));
   };
-  const conv = useConvert(reveal);
   const ops = useOps(reveal);
+  const conv = useConvert(reveal, ops.recordMade);
   const quick = useQuick(reveal);
   const nav: Nav = {
     canBack: tab.hist.at > 0,
@@ -209,20 +210,21 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const { nav, home, tab, folder } = live.current;
-      const k = e.key.toLowerCase();
-      if (e.ctrlKey && k === "k") setSearching(true);
-      else if (e.ctrlKey && k === ",") setSettings(true);
-      else if (e.ctrlKey && k === "t") upd((s) => T.open(s, home));
-      else if (e.ctrlKey && k === "w") upd((s) => T.close(s, tab.id, home));
-      else if (e.ctrlKey && k === "tab") upd((s) => T.cycle(s, e.shiftKey ? -1 : 1));
-      else if (e.altKey && k === "arrowleft") nav.back();
-      else if (e.altKey && k === "arrowright") nav.forward();
-      else if (e.altKey && k === "arrowup") nav.up();
-      else if (k === "f5" || (e.ctrlKey && k === "r")) folder.reload(); // com dois painéis o F5 copia (como no Total Commander); Ctrl+R sempre atualiza
-      else if (e.ctrlKey && k === "h") setShowHidden((v) => !v);
-      else if (e.ctrlKey && e.shiftKey && k === "n") live.current.ops.newFolder(T.pathOf(tab));
-      else if (e.ctrlKey && k === "z" && !(e.target instanceof HTMLInputElement)) live.current.ops.undo();
-      else if (e.ctrlKey && k === "p") setPreviewOn((v) => !v); // Ctrl+P também tira a impressão do WebView
+      // os atalhos vêm do mapa único (keys.ts), que a pessoa pode trocar nas Configurações
+      if (is(e, "search")) setSearching(true);
+      else if (is(e, "settings")) setSettings(true);
+      else if (is(e, "history")) live.current.ops.openHistory();
+      else if (is(e, "newTab")) upd((s) => T.open(s, home));
+      else if (is(e, "closeTab")) upd((s) => T.close(s, tab.id, home));
+      else if (is(e, "nextTab") || is(e, "prevTab")) upd((s) => T.cycle(s, is(e, "prevTab") ? -1 : 1));
+      else if (is(e, "back")) nav.back();
+      else if (is(e, "forward")) nav.forward();
+      else if (is(e, "up")) nav.up();
+      else if (is(e, "reload")) folder.reload(); // com dois painéis o F5 copia (como no Total Commander) antes de chegar aqui
+      else if (is(e, "hidden")) setShowHidden((v) => !v);
+      else if (is(e, "newFolder")) live.current.ops.newFolder(T.pathOf(tab));
+      else if (is(e, "undo") && !(e.target instanceof HTMLInputElement)) live.current.ops.undo();
+      else if (is(e, "preview")) setPreviewOn((v) => !v); // Ctrl+P também tira a impressão do WebView
       else return;
       e.preventDefault();
     };
@@ -258,19 +260,20 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
   // ações do Ctrl+K com ">"; pasta virtual (etiqueta:, busca:) não tem Nova pasta nem Colar
   const virtual = !!virtualOf(path);
   const commands: SearchCommand[] = [
-    { id: "tab", label: "Nova aba", hint: "Ctrl+T", run: () => upd((s) => T.open(s, home)) },
-    { id: "close", label: "Fechar aba", hint: "Ctrl+W", run: () => upd((s) => T.close(s, tab.id, home)) },
+    { id: "tab", label: "Nova aba", hint: hint("newTab"), run: () => upd((s) => T.open(s, home)) },
+    { id: "close", label: "Fechar aba", hint: hint("closeTab"), run: () => upd((s) => T.close(s, tab.id, home)) },
     { id: "dup-tab", label: "Duplicar aba", keywords: "copiar", run: () => upd((s) => T.duplicate(s, tab.id)) },
     { id: "new-window", label: "Nova janela", keywords: "abrir", run: () => detachTab(tab.id) },
-    { id: "dual", label: dual.on ? "Voltar a um painel" : "Dois painéis", hint: "F3", keywords: "dividir lado a lado copiar mover", run: dual.toggle },
-    { id: "preview", label: previewOn ? "Esconder a prévia" : "Mostrar a prévia", hint: "Ctrl+P", run: () => setPreviewOn((v) => !v) },
+    { id: "dual", label: dual.on ? "Voltar a um painel" : "Dois painéis", hint: hint("dual"), keywords: "dividir lado a lado copiar mover", run: dual.toggle },
+    { id: "preview", label: previewOn ? "Esconder a prévia" : "Mostrar a prévia", hint: hint("preview"), run: () => setPreviewOn((v) => !v) },
     { id: "reload", label: "Atualizar a pasta", hint: dual.on ? "Ctrl+R" : "F5", run: folder.reload },
-    ...(virtual ? [] : [{ id: "new-folder", label: "Nova pasta", hint: "Ctrl+Shift+N", keywords: "criar", run: () => ops.newFolder(path) }]),
-    { id: "hidden", label: showHidden ? "Esconder itens ocultos" : "Mostrar itens ocultos", hint: "Ctrl+H", keywords: "sistema", run: () => setShowHidden((v) => !v) },
-    { id: "up", label: "Pasta acima", hint: "Alt+↑", keywords: "subir", run: nav.up },
-    { id: "undo", label: "Desfazer a última operação", hint: "Ctrl+Z", run: ops.undo },
+    ...(virtual ? [] : [{ id: "new-folder", label: "Nova pasta", hint: hint("newFolder"), keywords: "criar", run: () => ops.newFolder(path) }]),
+    { id: "hidden", label: showHidden ? "Esconder itens ocultos" : "Mostrar itens ocultos", hint: hint("hidden"), keywords: "sistema", run: () => setShowHidden((v) => !v) },
+    { id: "up", label: "Pasta acima", hint: hint("up"), keywords: "subir", run: nav.up },
+    { id: "undo", label: "Desfazer a última operação", hint: hint("undo"), run: ops.undo },
+    { id: "history", label: "Histórico de operações", hint: hint("history"), keywords: "desfazer operações recentes", run: ops.openHistory },
     { id: "recycle", label: "Abrir a Lixeira", keywords: "restaurar apagar excluídos lixo", run: () => setRecycle(true) },
-    { id: "settings", label: "Configurações", hint: "Ctrl+,", keywords: "preferências opções ajustes", run: () => setSettings(true) },
+    { id: "settings", label: "Configurações", hint: hint("settings"), keywords: "preferências opções ajustes", run: () => setSettings(true) },
     { id: "default-explorer", label: isDefault ? "Voltar a abrir pastas no Explorer do Windows" : "Usar o Jupter como explorador padrão",
       keywords: "win+e padrão pastas windows explorer", hint: isDefault ? "ligado" : undefined,
       run: () => setDefaultExplorer(!isDefault)
@@ -298,7 +301,7 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
       <Main folder={folder} nav={nav} unplugged={unplugged} items={items} total={sorted.length} sort={sort} onSort={setSort}
         sel={sel} onPick={onPick} onSelectAll={() => setSel((s) => selectAll(s, paths))}
         query={query} onQuery={setQuery} errors={conv.errors}
-        previewOn={previewOn} onTogglePreview={() => setPreviewOn((v) => !v)} view={view} setView={setView} layout={layout}
+        previewOn={previewOn} onTogglePreview={() => setPreviewOn((v) => !v)} view={view} setView={setView} layout={layout} onHistory={ops.openHistory}
         actions={{ isPinned, togglePin, convert: conv.start, converting: conv.busy,
           cut: ops.cut, copyItems: ops.copy, paste: ops.clip ? ops.paste : undefined, rename: ops.rename, trash: ops.trash,
           newFolder: ops.newFolder, extract: ops.extract, compress: ops.compress, showHidden, toggleHidden: () => setShowHidden((v) => !v), quick: quick.actions }} />

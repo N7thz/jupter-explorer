@@ -14,6 +14,8 @@ import { checkNow } from "./Update";
 import { Scroll } from "./Scroll";
 import { Switch as SdkSwitch, SwitchThumb } from "@ui-sdk/react/switch";
 import { Check, Seg } from "./controls";
+import { ActionsSection, ShortcutsSection } from "./SettingsMore";
+import { hint } from "./keys";
 import "./settings.css";
 
 type View = "list" | "grid" | "columns";
@@ -138,9 +140,9 @@ export function Settings({ open, onClose, dual, isDefault, onDefault }: Props) {
             <Row label="Vista das pastas novas" hint="Cada pasta lembra a vista em que você a deixou.">
               <Seg label="Vista das pastas novas" value={view} options={VIEWS} onChange={setView} />
             </Row>
-            <Switch label="Mostrar itens ocultos" hint="Ctrl+H" on={hidden} onChange={setHidden} />
-            <Switch label="Prévia à direita" hint="Ctrl+P" on={preview} onChange={setPreview} />
-            <Switch label="Dois painéis" hint="F3" on={dual.on} onChange={() => dual.toggle()} />
+            <Switch label="Mostrar itens ocultos" hint={hint("hidden")} on={hidden} onChange={setHidden} />
+            <Switch label="Prévia à direita" hint={hint("preview")} on={preview} onChange={setPreview} />
+            <Switch label="Dois painéis" hint={hint("dual")} on={dual.on} onChange={() => dual.toggle()} />
           </section>
 
           <section>
@@ -205,6 +207,9 @@ export function Settings({ open, onClose, dual, isDefault, onDefault }: Props) {
             </div>
             <p className="set-note">Vazio volta ao nome da cor.</p>
           </section>
+
+          <ShortcutsSection />
+          <ActionsSection />
 
           <section>
             <h3>Sistema</h3>

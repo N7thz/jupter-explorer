@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createVirtualizer } from "@ui-sdk/core";
-import { AlertCircle, AlertTriangle, ArrowDownUp, Check, ArrowUp, FolderX, Lock, Unplug, ChevronLeft, ChevronRight, ChevronUp, Columns3, LayoutGrid, List, PanelRight, Rows3, Rows4, Search, SearchX, X } from "lucide-react";
+import { AlertCircle, AlertTriangle, ArrowDownUp, Check, ArrowUp, FolderX, Lock, Unplug, ChevronLeft, ChevronRight, ChevronUp, Columns3, History, LayoutGrid, List, PanelRight, Rows3, Rows4, Search, SearchX, X } from "lucide-react";
 import { Menu, MenuCheckboxItem, MenuContent, MenuContextTrigger, MenuGroup, MenuGroupLabel, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger } from "@ui-sdk/react/menu";
 import { dragOut } from "../api/system";
 import { extraText, type Layout, useProps, ViewMenu } from "./columns";
@@ -18,6 +18,7 @@ import type { Mods, Selection } from "./selection";
 import { Scroll } from "./Scroll";
 import { Miller } from "./Miller";
 import { usePref } from "./store";
+import { hint, is } from "./keys";
 import type { useFolder } from "./useFolder";
 
 export type Nav = {
@@ -80,9 +81,11 @@ type Props = {
     | "newFolder" | "extract" | "compress" | "showHidden" | "toggleHidden" | "quick">;
   /** painel inativo (dois painéis): não escuta os atalhos da janela */
   passive?: boolean;
+  /** abre o histórico de operações (só no painel principal) */
+  onHistory?: () => void;
 };
 
-export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, onPick, onSelectAll, query, onQuery, errors, previewOn, onTogglePreview, view, setView, layout: fullLayout, actions, passive }: Props) {
+export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, onPick, onSelectAll, query, onQuery, errors, previewOn, onTogglePreview, view, setView, layout: fullLayout, actions, passive, onHistory }: Props) {
   const { path, error, loading, fresh } = folder;
   const scroller = useRef<HTMLDivElement>(null);
   // a vista Colunas embrulha a lista em outro pai e o React recria o elemento: largura e rolagem seguem o elemento atual
@@ -156,9 +159,8 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
   useEffect(() => {
     if (passive) return;
     const onDoc = (e: KeyboardEvent) => {
-      const k = e.key.toLowerCase();
-      if (e.ctrlKey && k === "f") { e.preventDefault(); filter.current?.select(); }
-      else if ((e.ctrlKey && k === "l") || (e.altKey && k === "d") || k === "f4") { e.preventDefault(); setTyping(live.current.path); }
+      if (is(e, "filter")) { e.preventDefault(); filter.current?.select(); }
+      else if (is(e, "address")) { e.preventDefault(); setTyping(live.current.path); }
     };
     window.addEventListener("keydown", onDoc);
     return () => window.removeEventListener("keydown", onDoc);
@@ -182,12 +184,12 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
       onPick(it.path, { shift: e.shiftKey, cursorOnly: e.ctrlKey && !e.shiftKey });
     } else if (k === " " && e.ctrlKey && items[cursor]) onPick(items[cursor].path, { ctrl: true });
     else if (k === " " && items[cursor]) setLook(true);
-    else if (k.toLowerCase() === "a" && e.ctrlKey) onSelectAll();
-    else if (k.toLowerCase() === "c" && e.ctrlKey && !e.shiftKey) actions.copyItems(chosen().map((i) => i.path));
-    else if (k.toLowerCase() === "x" && e.ctrlKey) actions.cut(chosen().map((i) => i.path));
-    else if (k.toLowerCase() === "v" && e.ctrlKey) actions.paste?.(path);
-    else if (k === "Delete") actions.trash(chosen());
-    else if (k === "F2") actions.rename(chosen());
+    else if (is(e, "selectAll")) onSelectAll();
+    else if (is(e, "copy")) actions.copyItems(chosen().map((i) => i.path));
+    else if (is(e, "cut")) actions.cut(chosen().map((i) => i.path));
+    else if (is(e, "paste")) actions.paste?.(path);
+    else if (is(e, "trash")) actions.trash(chosen());
+    else if (is(e, "rename")) actions.rename(chosen());
     else if (k === "Enter") open(items[cursor]);
     else if (k === "Backspace") nav.up();
     else if (k === "Escape" && query) onQuery("");
@@ -298,7 +300,8 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
           </button>
         </>)}
         <span className="vsep" />
-        <button className={`ib${previewOn ? " on" : ""}`} aria-label="Painel de prévia" title={previewOn ? "Esconder a prévia (Ctrl+P)" : "Mostrar a prévia (Ctrl+P)"} aria-pressed={previewOn} onClick={onTogglePreview}><PanelRight {...I} /></button>
+        {onHistory && <button className="ib" aria-label="Histórico de operações" title={`Histórico de operações${hint("history") ? ` (${hint("history")})` : ""}`} onClick={onHistory}><History {...I} /></button>}
+        <button className={`ib${previewOn ? " on" : ""}`} aria-label="Painel de prévia" title={`${previewOn ? "Esconder" : "Mostrar"} a prévia${hint("preview") ? ` (${hint("preview")})` : ""}`} aria-pressed={previewOn} onClick={onTogglePreview}><PanelRight {...I} /></button>
       </div>
 
       {view === "list" && <div className="cols" role="row" style={{ gridTemplateColumns: layout.template }}>

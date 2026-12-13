@@ -20,7 +20,8 @@ const elapsed = (ms: number) => {
 const plural = (n: number, one: string, many: string) => `${formatCount(n)} ${n === 1 ? one : many}`;
 
 /** Conversões: `start` dispara, `errors` (caminho → mensagem) vai para a linha do arquivo, `strip` é a faixa no rodapé. */
-export function useConvert(onReveal: (path: string) => void) {
+/** `onMade` recebe o que cada conversão criou (vai para o histórico de operações). */
+export function useConvert(onReveal: (path: string) => void, onMade?: (title: string, outputs: string[]) => void) {
   const [job, setJob] = useState<Job | null>(null);
 
   // `ask` fica depois de fechar, para a janela sumir ainda com o conteúdo
@@ -45,7 +46,10 @@ export function useConvert(onReveal: (path: string) => void) {
     const id = (Date.now() % 1e9) | 0;
     setJob({ id, to, total: paths.length, started: Date.now() });
     convert(id, paths, to, opts)
-      .then((summary) => setJob((j) => (j?.id === id ? { ...j, summary, ended: Date.now() } : j)))
+      .then((summary) => {
+        onMade?.(`${plural(summary.outputs.length, "arquivo convertido", "arquivos convertidos")} para ${to.toUpperCase()}`, summary.outputs);
+        setJob((j) => (j?.id === id ? { ...j, summary, ended: Date.now() } : j));
+      })
       .catch((e) => setJob((j) => (j?.id === id ? { ...j, summary: { outputs: [], errors: paths.map((path) => ({ path, message: String(e) })), cancelled: false }, ended: Date.now() } : j)));
   };
 
