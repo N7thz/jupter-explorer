@@ -213,7 +213,7 @@ pub async fn set_wallpaper(path: String) -> Result<(), String> {
 
 #[derive(Serialize)]
 pub struct Hashes {
-    sha256: String,
+    pub(crate) sha256: String,
     md5: String,
 }
 
@@ -223,7 +223,7 @@ fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-fn hash_file(p: &Path, stop: &AtomicBool, progress: &dyn Fn(f64)) -> Result<Hashes, String> {
+pub(crate) fn hash_file(p: &Path, stop: &AtomicBool, progress: &dyn Fn(f64)) -> Result<Hashes, String> {
     use md5::Digest;
     let mut f = std::fs::File::open(p).map_err(|e| e.to_string())?;
     let len = f.metadata().map(|m| m.len()).unwrap_or(0).max(1) as f64;

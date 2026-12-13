@@ -11,6 +11,7 @@ mod quick;
 mod recycle;
 mod search;
 mod shellopt;
+mod space;
 mod watch;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -88,6 +89,8 @@ pub fn run() {
             quick::set_wallpaper,
             quick::file_hash,
             quick::compare_files,
+            space::space_scan,
+            space::find_duplicates,
             props::item_props,
             custom::run_custom,
             recycle::recycle_list,
