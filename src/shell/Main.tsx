@@ -11,6 +11,7 @@ import { extOf, formatCount, formatSize, splitName } from "./format";
 import { KIND_LABEL, KindIcon } from "./icons";
 import { ItemMenu, type MenuActions } from "./ItemMenu";
 import { Thumb } from "./preview/Thumb";
+import { TagDots } from "./TagViews";
 import { QuickLook } from "./QuickLook";
 import type { Mods, Selection } from "./selection";
 import { Miller } from "./Miller";
@@ -354,7 +355,7 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
                         {err && <span className="gerr"><AlertTriangle size={14} aria-hidden /></span>}
                         {fresh.has(it.path) && <span className="tag">novo</span>}
                       </span>
-                      <span className="gn">{it.name}</span>
+                      <span className="gn">{it.name}<TagDots path={it.path} /></span>
                     </div>
                   );
                 })}
@@ -380,7 +381,7 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
                     {it.kind === "image" || it.kind === "video"
                       ? <Thumb path={it.path} mtime={it.mtime} size={40} className="thumb" fallback={<KindIcon kind={it.kind} />} />
                       : <KindIcon kind={it.kind} />}
-                    <Name name={it.name} />{fresh.has(it.path) && <span className="tag">novo</span>}</span>
+                    <Name name={it.name} /><TagDots path={it.path} />{fresh.has(it.path) && <span className="tag">novo</span>}</span>
                   {err && layout.cols.length > 1
                     // shortcut: linha fica com 32 px (lista virtualizada de altura fixa); a mensagem inteira vai no title
                     ? <span className="errmsg" title={err} style={{ gridColumn: `span ${layout.cols.length - 1}` }}><AlertTriangle size={14} aria-hidden />Não converteu: {err}</span>

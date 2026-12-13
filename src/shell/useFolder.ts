@@ -3,6 +3,8 @@ import { listen } from "@tauri-apps/api/event";
 import { listDir } from "../api/fs";
 import { type DirChange, unwatchDir, watchDir } from "../api/system";
 import { type Item, toItems } from "./folder";
+import { listVirtual, searches, virtualOf } from "./saved";
+import { tags } from "./tags";
 
 export type FolderError = { kind: "denied" | "missing" | "other"; message: string };
 
@@ -28,10 +30,10 @@ export function useFolder(path: string, showHidden = false, slot?: string) {
   const read = useCallback((live: boolean) => {
     const id = ++req.current;
     if (!live) { setLoading(true); known.current = null; setFresh(new Set()); }
-    listDir(path)
-      .then((e) => {
+    // "busca:<nome>" e "etiqueta:<cor>" são pastas virtuais (saved.ts)
+    (virtualOf(path) ? listVirtual(path) : listDir(path).then((e) => toItems(e, showHidden)))
+      .then((next) => {
         if (id !== req.current) return;
-        const next = toItems(e, showHidden);
         if (live && known.current) {
           const added = next.filter((it) => !known.current!.has(it.path)).map((it) => it.path);
           if (added.length) {
@@ -54,6 +56,11 @@ export function useFolder(path: string, showHidden = false, slot?: string) {
 
   useEffect(() => {
     read(false);
+    if (virtualOf(path)) {
+      // pasta virtual: muda quando as etiquetas ou as buscas salvas mudam, não há o que observar no disco
+      const offs = [tags.subscribe(() => read(true)), searches.subscribe(() => read(true))];
+      return () => offs.forEach((off) => off());
+    }
     watchDir(path, slot).catch(() => { /* sem observar, a lista só não atualiza sozinha */ });
     const offs = [
       listen<DirChange>("dir-changed", (e) => { if (e.payload.dir === path) read(true); }),
