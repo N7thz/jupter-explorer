@@ -115,7 +115,7 @@ pub fn rename_item(path: String, name: String) -> Result<String, String> {
 /// Manda para a Lixeira do Windows. Devolve os caminhos que foram (para Desfazer).
 #[tauri::command]
 pub async fn trash_items(paths: Vec<String>) -> Result<OpSummary, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::recycle::blocking(move || {
         let mut s = OpSummary { done: vec![], errors: vec![], cancelled: false };
         for p in paths {
             match trash::delete(&p) {
@@ -123,16 +123,15 @@ pub async fn trash_items(paths: Vec<String>) -> Result<OpSummary, String> {
                 Err(e) => s.errors.push(OpError { path: p, message: format!("Não foi para a Lixeira: {e}") }),
             }
         }
-        s
+        Ok(s)
     })
     .await
-    .map_err(|e| e.to_string())
 }
 
 /// Tira da Lixeira o que estava nesses caminhos (o mais recente de cada um).
 #[tauri::command]
 pub async fn restore_items(paths: Vec<String>) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::recycle::blocking(move || {
         let all = trash::os_limited::list().map_err(|e| e.to_string())?;
         let mut pick = Vec::new();
         for p in &paths {
@@ -149,7 +148,6 @@ pub async fn restore_items(paths: Vec<String>) -> Result<(), String> {
         trash::os_limited::restore_all(pick).map_err(|e| format!("Não deu para restaurar: {e}"))
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 fn copy_tree(from: &Path, to: &Path, stop: &AtomicBool) -> std::io::Result<()> {
