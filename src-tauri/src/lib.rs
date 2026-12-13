@@ -5,7 +5,9 @@ mod fileops;
 mod fs;
 mod nav;
 mod preview;
+mod props;
 mod quick;
+mod recycle;
 mod search;
 mod shellopt;
 mod watch;
@@ -84,7 +86,12 @@ pub fn run() {
             quick::images_to_pdf,
             quick::set_wallpaper,
             quick::file_hash,
-            quick::compare_files
+            quick::compare_files,
+            props::item_props,
+            recycle::recycle_list,
+            recycle::recycle_find,
+            recycle::recycle_restore,
+            recycle::recycle_purge
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
