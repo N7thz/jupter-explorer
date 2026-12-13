@@ -63,3 +63,29 @@ export function groupRows(items: Item[], by: GroupBy, now = Date.now()): Row[] {
   });
   return rows;
 }
+
+/** Uma fileira da grade: cabeçalho de grupo ou os itens [início, fim) que cabem lado a lado. */
+export type GridRow = { head: string; count: number } | [number, number];
+
+/** Linhas da lista (groupRows) → fileiras da grade; cada grupo começa numa fileira nova. */
+export function gridRows(lines: Row[], perRow: number): GridRow[] {
+  const out: GridRow[] = [];
+  let cur: [number, number] | null = null;
+  for (const l of lines) {
+    if (typeof l !== "number") { out.push(l); cur = null; continue; }
+    if (!cur || cur[1] - cur[0] >= perRow) out.push((cur = [l, l]));
+    cur[1] = l + 1;
+  }
+  return out;
+}
+
+/** ↑ (-1) ou ↓ (+1) na grade: mesma coluna na fileira de itens anterior/seguinte, pulando cabeçalhos. */
+export function gridMove(rows: GridRow[], rowOf: number[], cursor: number, dir: -1 | 1): number {
+  const at = rows[rowOf[cursor]];
+  if (!Array.isArray(at)) return cursor;
+  for (let r = rowOf[cursor] + dir; r >= 0 && r < rows.length; r += dir) {
+    const row = rows[r];
+    if (Array.isArray(row)) return Math.min(row[0] + cursor - at[0], row[1] - 1);
+  }
+  return cursor;
+}

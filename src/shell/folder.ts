@@ -39,21 +39,29 @@ export function toItems(entries: Entry[], showHidden = false): Item[] {
     }));
 }
 
-export type SortCol = "name" | "modified" | "kind" | "size";
+export type SortCol = "name" | "modified" | "kind" | "size" | "created" | "dims" | "duration";
 export type Sort = { col: SortCol; desc: boolean };
 
-const CMP: Record<SortCol, (a: Item, b: Item) => number> = {
+const CMP: Record<"name" | "modified" | "kind" | "size", (a: Item, b: Item) => number> = {
   name: (a, b) => byName.compare(a.name, b.name),
   modified: (a, b) => a.mtime - b.mtime,
   kind: (a, b) => byName.compare(a.kind, b.kind) || byName.compare(a.ext, b.ext),
   size: (a, b) => a.size - b.size,
 };
 
-/** Pastas sempre primeiro; dentro de cada grupo, pela coluna, com o nome desempatando. */
-export function sortItems(items: Item[], { col, desc }: Sort): Item[] {
+/** colunas lidas do arquivo (columns.tsx): a ordem usa o valor que `extra` devolver */
+export const isExtraSort = (col: SortCol) => !(col in CMP);
+
+/** Pastas sempre primeiro; dentro de cada grupo, pela coluna, com o nome desempatando.
+ *  Colunas extras: `extra` dá o valor; sem valor (ainda lendo ou não se aplica) vai para o fim. */
+export function sortItems(items: Item[], { col, desc }: Sort, extra?: (it: Item) => number | undefined): Item[] {
   const dir = desc ? -1 : 1;
+  const x = isExtraSort(col);
+  const val = (it: Item) => (x && !it.isDir ? extra?.(it) : undefined);
+  const cmp = x ? (a: Item, b: Item) => (val(a) ?? 0) - (val(b) ?? 0) : CMP[col as keyof typeof CMP];
+  const last = (it: Item) => Number(x && !it.isDir && val(it) === undefined);
   return [...items].sort((a, b) =>
-    Number(b.isDir) - Number(a.isDir) || dir * CMP[col](a, b) || byName.compare(a.name, b.name));
+    Number(b.isDir) - Number(a.isDir) || last(a) - last(b) || dir * cmp(a, b) || byName.compare(a.name, b.name));
 }
 
 /** "D:\estudos\fotos" → [["D:", "D:\"], ["estudos", "D:\estudos"], ["fotos", "D:\estudos\fotos"]] */

@@ -3,13 +3,13 @@ import { type Drive, defaultExplorerState, knownFolders, listDrives, openPath, s
 import { listen } from "@tauri-apps/api/event";
 import { TitleBar } from "./TitleBar";
 import { listDir } from "./api/fs";
-import { crumbsOf, type Item, parentOf, type Sort, sortItems } from "./shell/folder";
+import { crumbsOf, isExtraSort, type Item, parentOf, type Sort, sortItems } from "./shell/folder";
 import { Main, type Nav } from "./shell/Main";
 import { Preview } from "./shell/Preview";
 import { Search, type SearchCommand } from "./shell/Search";
 import { useOps } from "./shell/Ops";
 import { useQuick } from "./shell/Quick";
-import { useLayout } from "./shell/columns";
+import { extraValue, useLayout, useProps } from "./shell/columns";
 import { groupItems } from "./shell/groups";
 import { RecycleBin } from "./shell/RecycleBin";
 import { virtualOf } from "./shell/saved";
@@ -106,8 +106,12 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
   const layout = useLayout();
   const [recycle, setRecycle] = useState(false);
   const [settings, setSettings] = useState(false);
-  // agrupar só na lista (a grade não tem cabeçalhos de grupo)
-  const sorted = useMemo(() => groupItems(sortItems(folder.items, sort), view === "list" ? layout.group : "none"), [folder.items, sort, view, layout.group]);
+  // ordenar por coluna extra lê as propriedades de todos os arquivos da pasta (não só os da tela)
+  // shortcut: uma leitura só para a pasta inteira; em pastas enormes demora a reordenar, dividir em lotes se incomodar
+  const sortProps = useProps(folder.items, isExtraSort(sort.col));
+  // agrupar na lista e na grade (as colunas não têm cabeçalhos de grupo)
+  const sorted = useMemo(() => groupItems(sortItems(folder.items, sort, (it) => extraValue(sort.col, sortProps(it))), view === "columns" ? "none" : layout.group),
+    [folder.items, sort, view, layout.group, sortProps]);
   const items = useMemo(() => filterByName(sorted, query), [sorted, query]);
   const paths = useMemo(() => items.map((it) => it.path), [items]);
   const [sel, setSel] = useState<Selection>(emptySelection);

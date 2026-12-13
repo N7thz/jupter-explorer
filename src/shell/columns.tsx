@@ -13,10 +13,10 @@ type Col = { id: ColId; label: string; width: number; sort?: SortCol; extra?: bo
 /** colunas depois do Nome, na ordem em que aparecem */
 export const COLUMNS: Col[] = [
   { id: "modified", label: "Modificado", width: 132, sort: "modified" },
-  { id: "created", label: "Criado", width: 132, extra: true },
+  { id: "created", label: "Criado", width: 132, sort: "created", extra: true },
   { id: "kind", label: "Tipo", width: 112, sort: "kind" },
-  { id: "dims", label: "Dimensões", width: 96, extra: true },
-  { id: "duration", label: "Duração", width: 72, extra: true },
+  { id: "dims", label: "Dimensões", width: 96, sort: "dims", extra: true },
+  { id: "duration", label: "Duração", width: 72, sort: "duration", extra: true },
   { id: "size", label: "Tamanho", width: 80, sort: "size" },
 ];
 const DEFAULT: ColId[] = ["modified", "kind", "size"];
@@ -41,7 +41,7 @@ export type Layout = ReturnType<typeof useLayout>;
 /** Propriedades lidas sob demanda, só dos caminhos pedidos (as linhas visíveis); ficam em cache por caminho + data. */
 export function useProps(items: { path: string; mtime: number; isDir: boolean }[], on: boolean) {
   const cache = useRef(new Map<string, Props | null>()); // null = pedido em andamento
-  const [, bump] = useState(0);
+  const [n, bump] = useState(0);
   const keyOf = (it: { path: string; mtime: number }) => `${it.path}|${it.mtime}`;
   const want = useMemo(() => (on ? items.filter((it) => !it.isDir && !cache.current.has(keyOf(it))) : []), [items, on]);
   useEffect(() => {
@@ -52,7 +52,17 @@ export function useProps(items: { path: string; mtime: number; isDir: boolean }[
       .catch(() => want.forEach((it) => cache.current.delete(keyOf(it))))
       .finally(() => bump((n) => n + 1));
   }, [want]);
-  return (it: { path: string; mtime: number }) => cache.current.get(keyOf(it)) ?? undefined;
+  // função nova a cada leitura que chega: quem ordena por ela (useMemo) refaz a ordem
+  return useMemo(() => (it: { path: string; mtime: number }) => cache.current.get(keyOf(it)) ?? undefined, [n]);
+}
+
+/** Valor para ordenar por uma coluna extra; undefined = ainda lendo ou não se aplica. */
+export function extraValue(col: SortCol, p: Props | undefined): number | undefined {
+  if (!p) return undefined;
+  if (col === "created") return p.created ?? undefined;
+  if (col === "dims") return p.width && p.height ? p.width * p.height : undefined;
+  if (col === "duration") return p.duration ?? undefined;
+  return undefined;
 }
 
 /** Texto de uma coluna extra; undefined = ainda lendo. */

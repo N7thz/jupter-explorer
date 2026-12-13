@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createVirtualizer } from "@ui-sdk/core";
 import { AlertCircle, AlertTriangle, ArrowDownUp, Check, ArrowUp, FolderX, Lock, Unplug, ChevronLeft, ChevronRight, ChevronUp, Columns3, LayoutGrid, List, PanelRight, Rows3, Rows4, Search, SearchX, X } from "lucide-react";
-import { Menu, MenuCheckboxItem, MenuContent, MenuContextTrigger, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger } from "@ui-sdk/react/menu";
+import { Menu, MenuCheckboxItem, MenuContent, MenuContextTrigger, MenuGroup, MenuGroupLabel, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger } from "@ui-sdk/react/menu";
 import { dragOut } from "../api/system";
 import { extraText, type Layout, useProps, ViewMenu } from "./columns";
 import { CrumbMenu } from "./CrumbMenu";
 import { crumbsOf, type Item, type Sort, type SortCol } from "./folder";
-import { groupRows } from "./groups";
+import { GROUP_LABEL, type GroupBy, gridMove, gridRows, type GridRow, groupRows, type Row } from "./groups";
 import { extOf, formatCount, formatSize, splitName } from "./format";
 import { KIND_LABEL, KindIcon } from "./icons";
 import { ItemMenu, type MenuActions } from "./ItemMenu";
@@ -39,6 +39,9 @@ type View = "list" | "grid" | "columns";
 /** bloco da grade: largura mínima e altura fixa (miniatura + 2 linhas de nome) */
 const TILE_W = 120, TILE_H = 148;
 const COLS: [SortCol, string][] = [["name", "Nome"], ["modified", "Modificado"], ["kind", "Tipo"], ["size", "Tamanho"]];
+/** altura do cabeçalho de grupo na grade */
+const GRP_H = 32;
+const isHead = (l: GridRow | Row | undefined) => typeof l === "object" && !Array.isArray(l);
 
 export const kindText = (it: Item) =>
   it.kind === "folder" || it.kind === "pdf" || !extOf(it.name) ? KIND_LABEL[it.kind] : `${KIND_LABEL[it.kind]} ${extOf(it.name)}`;
@@ -98,25 +101,30 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
   }, []);
   const perRow = grid ? Math.max(1, Math.floor((width - 16) / TILE_W)) : 1;
   const rowH = grid ? TILE_H : ROW[density] ?? ROW.comfortable;
-  // na lista, cada linha virtual é um item ou um cabeçalho de grupo (items já vêm agrupados do App)
-  const lines = useMemo(() => (grid ? [] : groupRows(items, layout.group)), [grid, items, layout.group]);
-  const lineOf = useMemo(() => { const m: number[] = []; lines.forEach((l, r) => { if (typeof l === "number") m[l] = r; }); return m; }, [lines]);
+  // cada linha virtual é um cabeçalho de grupo ou, na lista, um item e, na grade, uma fileira [início, fim) de blocos (items já vêm agrupados do App)
+  const lines: GridRow[] | Row[] = useMemo(() => { const r = groupRows(items, layout.group); return grid ? gridRows(r, perRow) : r; }, [grid, perRow, items, layout.group]);
+  const lineOf = useMemo(() => {
+    const m: number[] = [];
+    lines.forEach((l, r) => { if (typeof l === "number") m[l] = r; else if (Array.isArray(l)) for (let k = l[0]; k < l[1]; k++) m[k] = r; });
+    return m;
+  }, [lines]);
   const live = useRef({ items, cursor, perRow, path, lines, lineOf });
   live.current = { items, cursor, perRow, path, lines, lineOf };
-  const rowOf = (i: number) => (grid ? Math.floor(i / perRow) : lineOf[i] ?? i);
+  const rowOf = (i: number) => lineOf[i] ?? i;
 
   // só as linhas visíveis vão para o DOM; o virtualizador lê os dados atuais pelo ref
   const virtual = useMemo(() => createVirtualizer({
-    // na grade, cada "linha" virtual é uma fileira de blocos
-    count: () => (grid ? Math.ceil(live.current.items.length / live.current.perRow) : live.current.lines.length),
-    estimate: () => rowH,
+    count: () => live.current.lines.length,
+    // cabeçalho de grupo na grade tem a altura de uma linha da lista, não de um bloco
+    estimate: (i) => (grid && isHead(live.current.lines[i]) ? GRP_H : rowH),
     key: (i) => {
-      const l = grid ? i * live.current.perRow : live.current.lines[i];
-      return typeof l === "number" ? live.current.items[l]?.path ?? String(i) : `#${l?.head}`;
+      const l = live.current.lines[i];
+      const first = Array.isArray(l) ? l[0] : l;
+      return typeof first === "number" ? live.current.items[first]?.path ?? String(i) : `#${(l as { head: string } | undefined)?.head}`;
     },
     overscan: grid ? 3 : 10,
     scrollMargin: 4,
-    keep: () => [grid ? Math.floor(live.current.cursor / live.current.perRow) : live.current.lineOf[live.current.cursor] ?? 0],
+    keep: () => [live.current.lineOf[live.current.cursor] ?? 0],
   }), [rowH, perRow, grid]); // trocar densidade, vista ou largura recria o virtualizador
   useEffect(() => virtual.connect(scroller.current!), [virtual]);
   useEffect(() => virtual.refresh(), [virtual, items, cursor, lines]);
@@ -158,9 +166,10 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
   const onKey = (e: React.KeyboardEvent) => {
     const k = e.key;
     if (k === "ContextMenu" || (k === "F10" && e.shiftKey)) { setCtx(items[cursor] ? [items[cursor].path] : []); return; } // o menu abre sozinho
-    // na grade ←→ andam um bloco e ↑↓ uma fileira
+    // na grade ←→ andam um bloco e ↑↓ uma fileira (na mesma coluna, pulando cabeçalhos de grupo)
     const side = grid ? { ArrowRight: cursor + 1, ArrowLeft: cursor - 1 } : {};
-    const to = ({ ...side, ArrowDown: cursor + perRow, ArrowUp: cursor - perRow, PageDown: cursor + page, PageUp: cursor - page, Home: 0, End: items.length - 1 } as Record<string, number>)[k];
+    const vert = grid ? { ArrowDown: gridMove(lines as GridRow[], lineOf, cursor, 1), ArrowUp: gridMove(lines as GridRow[], lineOf, cursor, -1) } : { ArrowDown: cursor + 1, ArrowUp: cursor - 1 };
+    const to = ({ ...side, ...vert, PageDown: cursor + page, PageUp: cursor - page, Home: 0, End: items.length - 1 } as Record<string, number>)[k];
     if (miller && k === "ArrowRight" && !e.shiftKey) { if (items[cursor]?.isDir) nav.go(items[cursor].path); }
     else if (miller && k === "ArrowLeft" && !e.shiftKey) nav.up();
     else if (to !== undefined && items.length) {
@@ -265,6 +274,15 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
               </MenuRadioGroup>
               <MenuSeparator className="msep" />
               <MenuCheckboxItem value="desc" className="mi" checked={sort.desc} onCheckedChange={(desc) => onSort({ ...sort, desc })}><MenuItemIndicator className="mind" keepMounted>{sort.desc && <Check size={14} strokeWidth={2} />}</MenuItemIndicator>Ordem decrescente</MenuCheckboxItem>
+              {grid && <>
+                <MenuSeparator className="msep" />
+                <MenuGroup>
+                  <MenuGroupLabel className="mlabel">Agrupar por</MenuGroupLabel>
+                  <MenuRadioGroup value={layout.group} onValueChange={(g) => layout.setGroup(g as GroupBy)}>
+                    {(Object.keys(GROUP_LABEL) as GroupBy[]).map((g) => <MenuRadioItem key={g} value={g} className="mi"><MenuItemIndicator className="mind" keepMounted>{layout.group === g && <Check size={14} strokeWidth={2} />}</MenuItemIndicator>{GROUP_LABEL[g]}</MenuRadioItem>)}
+                  </MenuRadioGroup>
+                </MenuGroup>
+              </>}
             </MenuContent>
           </Menu>
         ) : (<>
@@ -339,10 +357,18 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
           <div className="empty"><div className="badge"><KindIcon kind="folder" size={24} /></div><h3>Esta pasta está vazia</h3></div>
         ) : (
           <div key={folder.shown} className="rows enter" style={{ height: virtual.size() }}>
-            {grid ? rows.map(({ index: r, start }) => (
-              <div key={r} className="tiles" style={{ transform: `translateY(${start}px)`, gridTemplateColumns: `repeat(${perRow}, minmax(0, 1fr))` }}>
-                {items.slice(r * perRow, r * perRow + perRow).map((it, j) => {
-                  const i = r * perRow + j;
+            {grid ? rows.map(({ index: r, start }) => {
+              const l = (lines as GridRow[])[r];
+              if (l === undefined) return null;
+              if (!Array.isArray(l)) return (
+                <div key={`#${l.head}`} className="row grp" role="presentation" style={{ transform: `translateY(${start}px)`, height: GRP_H }}>
+                  {l.head}<span className="gc">{formatCount(l.count)}</span>
+                </div>
+              );
+              return (
+              <div key={items[l[0]]?.path ?? r} className="tiles" style={{ transform: `translateY(${start}px)`, gridTemplateColumns: `repeat(${perRow}, minmax(0, 1fr))` }}>
+                {items.slice(l[0], l[1]).map((it, j) => {
+                  const i = l[0] + j;
                   const on = sel.marked.has(it.path);
                   const err = errors.get(it.path);
                   return (
@@ -360,8 +386,9 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
                   );
                 })}
               </div>
-            )) : rows.map(({ index: r, start }) => {
-              const l = lines[r];
+              );
+            }) : rows.map(({ index: r, start }) => {
+              const l = (lines as Row[])[r];
               if (l === undefined) return null;
               if (typeof l !== "number") return (
                 <div key={`#${l.head}`} className="row grp" role="presentation" style={{ transform: `translateY(${start}px)` }}>

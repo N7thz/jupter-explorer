@@ -31,3 +31,10 @@ test("ordenar por tamanho decrescente mantém pastas no topo", () => {
   const out = sortItems([it("a", 1), it("b", 9), it("P", 0, true), it("c", 5)], { col: "size", desc: true });
   expect(out.map((i) => i.name)).toEqual(["P", "b", "c", "a"]);
 });
+
+test("ordenar por coluna extra: valor lido decide, sem valor vai para o fim", () => {
+  const it = (name: string, isDir = false) => ({ name, path: name, kind: "other" as const, modified: "", mtime: 0, size: 0, isDir, ext: "" });
+  const dur: Record<string, number> = { a: 30, b: 5, c: 90 };
+  const out = sortItems([it("a"), it("x"), it("b"), it("P", true), it("c")], { col: "duration", desc: true }, (i) => dur[i.name]);
+  expect(out.map((i) => i.name)).toEqual(["P", "c", "a", "b", "x"]);
+});

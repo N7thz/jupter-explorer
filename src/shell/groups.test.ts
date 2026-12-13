@@ -1,7 +1,7 @@
 /// <reference types="bun" />
 import { expect, test } from "bun:test";
 import type { Item } from "./folder";
-import { groupItems, groupOf, groupRows } from "./groups";
+import { gridMove, gridRows, groupItems, groupOf, groupRows } from "./groups";
 
 const it = (name: string, o: Partial<Item> = {}): Item =>
   ({ name, path: `C:\\x\\${name}`, kind: "other", modified: "", mtime: 0, size: 0, isDir: false, ext: "", ...o });
@@ -36,4 +36,18 @@ test("agrupa estável e põe cabeçalhos com contagem", () => {
   const rows = groupRows(g, "kind");
   expect(rows).toEqual([{ head: "Pastas", count: 1 }, 0, { head: expect.any(String), count: 2 }, 1, 2, { head: expect.any(String), count: 1 }, 3]);
   expect(groupRows(g, "none")).toEqual([0, 1, 2, 3]);
+});
+
+test("grade agrupada: cada grupo abre fileira nova e ↑↓ mantêm a coluna", () => {
+  const h = (head: string, count: number) => ({ head, count });
+  // grupo A com 5 itens (0..4), grupo B com 2 (5..6), 3 por fileira
+  const rows = gridRows([h("A", 5), 0, 1, 2, 3, 4, h("B", 2), 5, 6], 3);
+  expect(rows).toEqual([h("A", 5), [0, 3], [3, 5], h("B", 2), [5, 7]]);
+  const rowOf: number[] = [];
+  rows.forEach((r, i) => { if (Array.isArray(r)) for (let k = r[0]; k < r[1]; k++) rowOf[k] = i; });
+  expect(gridMove(rows, rowOf, 2, 1)).toBe(4); // coluna 3 não existe na fileira curta: vai ao último
+  expect(gridMove(rows, rowOf, 4, 1)).toBe(6);
+  expect(gridMove(rows, rowOf, 5, -1)).toBe(3);
+  expect(gridMove(rows, rowOf, 1, -1)).toBe(1); // primeira fileira: fica
+  expect(gridRows([0, 1, 2, 3], 3)).toEqual([[0, 3], [3, 4]]);
 });
