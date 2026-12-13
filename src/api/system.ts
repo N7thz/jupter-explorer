@@ -23,8 +23,8 @@ export type DirChange = {
  * Passa a observar `path` (troca a anterior: só uma pasta por vez). Emite "dir-changed" (DirChange)
  * quando algo no 1º nível muda e "dir-gone" (DirChange) se a própria pasta sumir.
  */
-export const watchDir = (path: string) => invoke<void>("watch_dir", { path });
-export const unwatchDir = () => invoke<void>("unwatch_dir");
+export const watchDir = (path: string, slot?: string) => invoke<void>("watch_dir", { path, slot });
+export const unwatchDir = (slot?: string) => invoke<void>("unwatch_dir", { slot });
 
 /** Abre um arquivo com o programa padrão do Windows. Em erro, rejeita com string em pt-BR. */
 export const openPath = (path: string) => invoke<void>("open_path", { path });

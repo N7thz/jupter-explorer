@@ -181,6 +181,12 @@ export function useOps(onReveal: (path: string) => void) {
       run(c.mode === "copy" ? `Copiando para ${nameOf(dest)}` : `Movendo para ${nameOf(dest)}`, c.paths, dest, c.mode)
         .then((ok) => { if (ok && c.mode === "move") setClip(null); }); // recortado só cola uma vez
     },
+    /** copia ou move direto para outra pasta (F5/F6 nos dois painéis); mover vários pede confirmação */
+    send: (paths: string[], dest: string, mode: "copy" | "move") => {
+      if (!paths.length || busy) return;
+      if (mode === "move" && paths.length > 1) { setAsk({ kind: "move", paths, dest }); return; }
+      run(mode === "copy" ? `Copiando para ${nameOf(dest)}` : `Movendo para ${nameOf(dest)}`, paths, dest, mode);
+    },
     /** um item vai direto (dá para desfazer); vários pedem confirmação */
     trash: (items: Item[]) => {
       if (!items.length || busy) return;
@@ -222,7 +228,7 @@ export function useOps(onReveal: (path: string) => void) {
             <Confirm title={`Mover ${formatCount(ask.paths.length)} itens para ${nameOf(ask.dest)}?`}
               body={`Saem de ${dirOf(ask.paths[0])}. Dá para desfazer com Ctrl+Z.`}
               action="Mover" onCancel={() => setAsk(null)}
-              onOk={() => { setAsk(null); run(`Movendo para ${nameOf(ask.dest)}`, ask.paths, ask.dest, "move").then((ok) => { if (ok) setClip(null); }); }} />
+              onOk={() => { setAsk(null); run(`Movendo para ${nameOf(ask.dest)}`, ask.paths, ask.dest, "move").then((ok) => { if (ok) setClip((c) => (c?.paths === ask.paths ? null : c)); }); }} />
           )}
           {ask?.kind === "rename" && <Rename items={ask.items} onCancel={() => setAsk(null)} onOk={(pairs) => { setAsk(null); doRename(pairs); }} />}
         </DialogContent>

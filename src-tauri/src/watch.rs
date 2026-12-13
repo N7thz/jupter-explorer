@@ -28,7 +28,8 @@ pub struct WatchState {
 impl WatchState {
     /// janela fechada: para de observar a pasta dela
     pub fn forget(&self, label: &str) {
-        self.current.lock().unwrap_or_else(|e| e.into_inner()).remove(label);
+        let slot = format!("{label}#");
+        self.current.lock().unwrap_or_else(|e| e.into_inner()).retain(|k, _| k != label && !k.starts_with(&slot));
     }
 }
 
@@ -39,9 +40,9 @@ struct DirChange {
 
 // assíncrono para pasta de rede lenta não travar a janela; a geração garante que a última pasta pedida é a que fica
 #[tauri::command]
-pub async fn watch_dir(path: String, app: AppHandle, window: Window, state: State<'_, WatchState>) -> Result<(), String> {
+pub async fn watch_dir(path: String, slot: Option<String>, app: AppHandle, window: Window, state: State<'_, WatchState>) -> Result<(), String> {
     let gen_ = state.generation.fetch_add(1, Ordering::SeqCst) + 1;
-    let label = window.label().to_string();
+    let label = key(&window, slot);
     // solta o anterior já, para não notificar a pasta velha enquanto a nova abre
     state.current.lock().unwrap_or_else(|e| e.into_inner()).insert(label.clone(), (gen_, None));
     let dir = path.clone();
@@ -61,8 +62,16 @@ pub async fn watch_dir(path: String, app: AppHandle, window: Window, state: Stat
 }
 
 #[tauri::command]
-pub fn unwatch_dir(window: Window, state: State<WatchState>) {
-    state.current.lock().unwrap_or_else(|e| e.into_inner()).remove(window.label());
+pub fn unwatch_dir(slot: Option<String>, window: Window, state: State<WatchState>) {
+    state.current.lock().unwrap_or_else(|e| e.into_inner()).remove(&key(&window, slot));
+}
+
+/// um observador por janela e slot (o segundo painel usa o slot "2")
+fn key(window: &Window, slot: Option<String>) -> String {
+    match slot {
+        Some(s) => format!("{}#{s}", window.label()),
+        None => window.label().to_string(),
+    }
 }
 
 /// Observa só o 1º nível; para quando o watcher devolvido é solto ou a pasta some.

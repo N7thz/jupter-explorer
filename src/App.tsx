@@ -14,6 +14,7 @@ import { groupItems } from "./shell/groups";
 import { RecycleBin } from "./shell/RecycleBin";
 import { UpdateStrip } from "./shell/Update";
 import { useConvert } from "./shell/Convert";
+import { useDual } from "./shell/Dual";
 import { emptySelection, filterByName, keepOnly, type Mods, moveCursor, pick, type Selection, selectAll, single } from "./shell/selection";
 import { type Known, Sidebar } from "./shell/Sidebar";
 import { load, save } from "./shell/store";
@@ -24,7 +25,7 @@ import { expandPath } from "./api/nav";
 
 const RECENT_MAX = 8;
 const PREFS_MAX = 500;
-type View = "list" | "grid";
+type View = "list" | "grid" | "columns";
 type FolderPrefs = { sort?: Sort; view?: View };
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
@@ -129,7 +130,7 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
   // pasta nova (ou outra aba): limpa o filtro; seleciona o item pedido, a pasta de onde viemos ou o primeiro
   const loadedPath = useRef<string | null>(null);
   useEffect(() => {
-    if (folder.loading) return;
+    if (folder.loading || (folder.shown !== path && !folder.error)) return; // ainda com os itens da pasta anterior
     const fresh = loadedPath.current !== path;
     loadedPath.current = path;
     if (!fresh) return;
@@ -182,6 +183,7 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
     goTyped: (typed) => expandPath(typed).catch(() => typed).then((p) => listDir(p).then(() => upd((s) => T.go(s, p)), (e) => (String(e).startsWith("Não é uma pasta") ? reveal(p) : upd((s) => T.go(s, p))))),
     openInNewTab: (p) => upd((s) => T.open(s, p, true)),
     openFile,
+    reveal,
   };
 
   // atalhos da janela
@@ -221,6 +223,8 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
 
   const marked = items.filter((it) => sel.marked.has(it.path));
   const cursorItem = items.find((it) => it.path === sel.cursor);
+  const dual = useDual({ tabs, setTabs, showHidden, cursor: sel.cursor, want, setSel, send: ops.send,
+    chosen: (marked.length ? marked : cursorItem ? [cursorItem] : []).map((it) => it.path) });
   const isPinned = (p: string) => pinned.some((x) => same(x, p));
   const togglePin = (p: string) => setPinned((x) => (isPinned(p) ? (x ?? []).filter((y) => !same(y, p)) : [...(x ?? []), p]));
 
@@ -239,6 +243,7 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
     { id: "close", label: "Fechar aba", hint: "Ctrl+W", run: () => upd((s) => T.close(s, tab.id, home)) },
     { id: "dup-tab", label: "Duplicar aba", keywords: "copiar", run: () => upd((s) => T.duplicate(s, tab.id)) },
     { id: "new-window", label: "Nova janela", keywords: "abrir", run: () => detachTab(tab.id) },
+    { id: "dual", label: dual.on ? "Voltar a um painel" : "Dois painéis", hint: "F3", keywords: "dividir lado a lado copiar mover", run: dual.toggle },
     { id: "preview", label: previewOn ? "Esconder a prévia" : "Mostrar a prévia", hint: "Ctrl+P", run: () => setPreviewOn((v) => !v) },
     { id: "reload", label: "Atualizar a pasta", hint: "F5", run: folder.reload },
     { id: "new-folder", label: "Nova pasta", hint: "Ctrl+Shift+N", keywords: "criar", run: () => ops.newFolder(path) },
@@ -258,7 +263,7 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
   ];
 
   return (
-    <div className={`app${previewOn ? "" : " nopv"}`}>
+    <div className={`app${previewOn ? "" : " nopv"}${dual.cls}`}>
       <Sidebar current={path} known={known} pinned={pinned} recent={recent} drives={drives}
         onGo={nav.go}
         onRecent={reveal}
@@ -281,6 +286,7 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
         pinned={!!cursorItem && isPinned(cursorItem.path)}
         onTogglePin={togglePin}
         onConvert={conv.start} converting={conv.busy} />}
+      {dual.ui}
       <Search open={searching} onOpenChange={setSearching} recent={recent}
         onOpen={(h) => (h.isDir ? nav.go : openFile)(h.path)}
         onReveal={(h) => reveal(h.path)} commands={commands} />

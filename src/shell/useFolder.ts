@@ -14,7 +14,8 @@ const classify = (msg: string): FolderError => ({
 const FRESH_MS = 2600; // igual à animação .row.new
 
 /** Lista a pasta, observa mudanças nela e destaca o que aparece enquanto está aberta. */
-export function useFolder(path: string, showHidden = false) {
+/** `slot` separa o observador do segundo painel do da lista principal (um por janela e slot). */
+export function useFolder(path: string, showHidden = false, slot?: string) {
   const [items, setItems] = useState<Item[]>([]);
   /** pasta dos itens na tela (durante o carregamento ainda é a anterior): chave do fade da lista */
   const [shown, setShown] = useState(path);
@@ -53,7 +54,7 @@ export function useFolder(path: string, showHidden = false) {
 
   useEffect(() => {
     read(false);
-    watchDir(path).catch(() => { /* sem observar, a lista só não atualiza sozinha */ });
+    watchDir(path, slot).catch(() => { /* sem observar, a lista só não atualiza sozinha */ });
     const offs = [
       listen<DirChange>("dir-changed", (e) => { if (e.payload.dir === path) read(true); }),
       listen<DirChange>("dir-gone", (e) => {
@@ -63,8 +64,8 @@ export function useFolder(path: string, showHidden = false) {
         setError({ kind: "missing", message: `A pasta não existe mais: ${path}` });
       }),
     ];
-    return () => { offs.forEach((p) => p.then((off) => off())); unwatchDir().catch(() => {}); };
-  }, [path, read]);
+    return () => { offs.forEach((p) => p.then((off) => off())); unwatchDir(slot).catch(() => {}); };
+  }, [path, read, slot]);
 
   return { path, shown, items, error, loading, fresh, reload: () => read(false) };
 }

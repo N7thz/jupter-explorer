@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createVirtualizer } from "@ui-sdk/core";
-import { AlertCircle, AlertTriangle, ArrowDownUp, Check, ArrowUp, FolderX, Lock, Unplug, ChevronLeft, ChevronRight, ChevronUp, LayoutGrid, List, PanelRight, Rows3, Rows4, Search, SearchX, X } from "lucide-react";
+import { AlertCircle, AlertTriangle, ArrowDownUp, Check, ArrowUp, FolderX, Lock, Unplug, ChevronLeft, ChevronRight, ChevronUp, Columns3, LayoutGrid, List, PanelRight, Rows3, Rows4, Search, SearchX, X } from "lucide-react";
 import { Menu, MenuCheckboxItem, MenuContent, MenuContextTrigger, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger } from "@ui-sdk/react/menu";
 import { dragOut } from "../api/system";
 import { extraText, type Layout, useProps, ViewMenu } from "./columns";
@@ -13,6 +13,7 @@ import { ItemMenu, type MenuActions } from "./ItemMenu";
 import { Thumb } from "./preview/Thumb";
 import { QuickLook } from "./QuickLook";
 import type { Mods, Selection } from "./selection";
+import { Miller } from "./Miller";
 import { load, save } from "./store";
 import type { useFolder } from "./useFolder";
 
@@ -24,13 +25,15 @@ export type Nav = {
   goTyped: (path: string) => void;
   openInNewTab: (path: string) => void;
   openFile: (path: string) => void;
+  /** vai para a pasta do item e o seleciona */
+  reveal: (path: string) => void;
 };
 
 const I = { size: 16, strokeWidth: 1.5, "aria-hidden": true } as const;
 /** altura da linha (--row-h): confortável ou compacta */
 const ROW = { comfortable: 32, compact: 24 } as const;
 type Density = keyof typeof ROW;
-type View = "list" | "grid";
+type View = "list" | "grid" | "columns";
 /** bloco da grade: largura mínima e altura fixa (miniatura + 2 linhas de nome) */
 const TILE_W = 120, TILE_H = 148;
 const COLS: [SortCol, string][] = [["name", "Nome"], ["modified", "Modificado"], ["kind", "Tipo"], ["size", "Tamanho"]];
@@ -69,9 +72,11 @@ type Props = {
   layout: Layout;
   actions: Pick<MenuActions, "isPinned" | "togglePin" | "convert" | "converting" | "cut" | "copyItems" | "paste" | "rename" | "trash"
     | "newFolder" | "extract" | "compress" | "showHidden" | "toggleHidden" | "quick">;
+  /** painel inativo (dois painéis): não escuta os atalhos da janela */
+  passive?: boolean;
 };
 
-export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, onPick, onSelectAll, query, onQuery, errors, previewOn, onTogglePreview, view, setView, layout, actions }: Props) {
+export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, onPick, onSelectAll, query, onQuery, errors, previewOn, onTogglePreview, view, setView, layout: fullLayout, actions, passive }: Props) {
   const { path, error, loading, fresh } = folder;
   const scroller = useRef<HTMLDivElement>(null);
   const filter = useRef<HTMLInputElement>(null);
@@ -79,6 +84,9 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
   const [density, setDensity] = useState<Density>(() => load<Density>("density", "comfortable"));
   useEffect(() => save("density", density), [density]);
   const grid = view === "grid";
+  const miller = view === "columns";
+  // nas colunas a lista mostra só o nome, sem grupos
+  const layout = miller ? { ...fullLayout, cols: [], template: "minmax(0, 1fr)", group: "none" as const, extra: false } : fullLayout;
   // a grade precisa da largura para saber quantos blocos cabem por linha
   const [width, setWidth] = useState(800);
   useEffect(() => {
@@ -133,6 +141,7 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
 
   // Ctrl+F leva ao filtro de qualquer lugar da janela
   useEffect(() => {
+    if (passive) return;
     const onDoc = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase();
       if (e.ctrlKey && k === "f") { e.preventDefault(); filter.current?.select(); }
@@ -151,7 +160,9 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
     // na grade ←→ andam um bloco e ↑↓ uma fileira
     const side = grid ? { ArrowRight: cursor + 1, ArrowLeft: cursor - 1 } : {};
     const to = ({ ...side, ArrowDown: cursor + perRow, ArrowUp: cursor - perRow, PageDown: cursor + page, PageUp: cursor - page, Home: 0, End: items.length - 1 } as Record<string, number>)[k];
-    if (to !== undefined && items.length) {
+    if (miller && k === "ArrowRight" && !e.shiftKey) { if (items[cursor]?.isDir) nav.go(items[cursor].path); }
+    else if (miller && k === "ArrowLeft" && !e.shiftKey) nav.up();
+    else if (to !== undefined && items.length) {
       const it = items[Math.max(0, Math.min(items.length - 1, to))];
       // Shift estende; Ctrl só move o cursor (Ctrl+Espaço marca), como no Explorer
       onPick(it.path, { shift: e.shiftKey, cursorOnly: e.ctrlKey && !e.shiftKey });
@@ -191,7 +202,7 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
     setCtx(sel.marked.has(p) ? [...sel.marked] : [p]);
   };
   const ctxItems = items.filter((it) => ctx.includes(it.path));
-  const menu: MenuActions = { ...actions, open, openInNewTab: nav.openInNewTab, reload: folder.reload, view, setView, fail: setNote };
+  const menu: MenuActions = { ...actions, open, openInNewTab: nav.openInNewTab, reload: folder.reload, view: grid ? "grid" : "list", setView, fail: setNote };
 
   // arrastar para fora: passou de 6 px com o botão apertado, o Windows assume o arrasto
   const press = useRef<{ x: number; y: number; path: string } | null>(null);
@@ -240,9 +251,10 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
             placeholder="Filtrar nesta pasta" aria-label="Filtrar nesta pasta" spellCheck={false} />
           {query && <button className="clear" aria-label="Limpar filtro" onClick={() => { onQuery(""); filter.current?.focus(); }}><X size={14} strokeWidth={1.5} aria-hidden /></button>}
         </label>
-        <button className={`ib${grid ? "" : " on"}`} aria-label="Lista" title="Lista" aria-pressed={!grid} onClick={() => setView("list")}><List {...I} /></button>
+        <button className={`ib${view === "list" ? " on" : ""}`} aria-label="Lista" title="Lista" aria-pressed={view === "list"} onClick={() => setView("list")}><List {...I} /></button>
         <button className={`ib${grid ? " on" : ""}`} aria-label="Grade" title="Grade" aria-pressed={grid} onClick={() => setView("grid")}><LayoutGrid {...I} /></button>
-        {grid ? (
+        <button className={`ib${miller ? " on" : ""}`} aria-label="Colunas" title="Colunas (← → andam entre as pastas)" aria-pressed={miller} onClick={() => setView("columns")}><Columns3 {...I} /></button>
+        {grid || miller ? (
           // sem cabeçalho de colunas na grade: a ordem fica neste menu
           <Menu>
             <MenuTrigger className="ib" aria-label="Ordenar por" title="Ordenar por"><ArrowDownUp {...I} /></MenuTrigger>
@@ -265,7 +277,7 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
         <button className={`ib${previewOn ? " on" : ""}`} aria-label="Painel de prévia" title={previewOn ? "Esconder a prévia (Ctrl+P)" : "Mostrar a prévia (Ctrl+P)"} aria-pressed={previewOn} onClick={onTogglePreview}><PanelRight {...I} /></button>
       </div>
 
-      {!grid && <div className="cols" role="row" style={{ gridTemplateColumns: layout.template }}>
+      {view === "list" && <div className="cols" role="row" style={{ gridTemplateColumns: layout.template }}>
         {[{ id: "name", label: "Nome", sort: "name" as SortCol }, ...layout.cols].map(({ id, label, sort: col }) => {
           if (!col) return <span key={id} role="columnheader" className="xh">{label}</span>; // extras não ordenam: são lidas só na tela
           const on = sort.col === col;
@@ -280,6 +292,7 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
         })}
       </div>}
 
+      <Miller on={miller} path={path} cursor={items[cursor]} showHidden={actions.showHidden} onReveal={nav.reveal} onOpen={open}>
       <Menu>
       <MenuContextTrigger className="ctx" disabled={!!error} onContextMenuCapture={onContextMenu}>
       <div className={`list${grid ? " grid" : ""}`} ref={scroller} tabIndex={0} role="listbox" aria-label="Arquivos" aria-multiselectable onKeyDown={onKey}
@@ -385,6 +398,7 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
       </MenuContextTrigger>
       <ItemMenu items={ctxItems} folder={path} all={items} a={menu} />
       </Menu>
+      </Miller>
       {look && items[cursor] && <QuickLook items={items} index={cursor} onMove={(p) => onPick(p)} onOpen={open} onClose={() => setLook(false)} />}
 
       <div className="status">
