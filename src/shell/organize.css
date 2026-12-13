@@ -1,0 +1,30 @@
+/* Fase 7 (Organização): conflito ao colar, colunas extras, grupos e Lixeira. */
+
+.cf { width: min(520px, calc(100vw - 48px)); }
+.cf-sides { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); margin-top: var(--s3); }
+.cf-side { display: flex; flex-direction: column; gap: 2px; padding: var(--s3); border: 1px solid var(--line); border-radius: var(--r-row); font-variant-numeric: tabular-nums; color: var(--text-2); font-size: var(--text-sm); }
+.cf-side .cf-l { font-size: var(--text-xs); color: var(--text-3); }
+.cf-side .cf-new { color: var(--accent); }
+.ask label.cf-all { flex-direction: row; align-items: center; gap: var(--s2); margin-top: var(--s3); font-size: var(--text-sm); color: var(--text-2); }
+.cf-hint { margin-top: var(--s3); font-size: var(--text-xs); }
+
+/* cabeçalho de grupo na lista */
+.row.grp { color: var(--text-3); font-size: var(--text-xs); font-weight: 600; display: flex; align-items: flex-end; padding-bottom: 4px; border-radius: 0; border-bottom: 1px solid var(--line); }
+.row.grp:hover { background: none; }
+.row.grp .gc { font-weight: 400; margin-left: var(--s2); }
+.row .x { font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Lixeira */
+.rb { top: 10vh; width: min(760px, calc(100vw - 48px)); display: flex; flex-direction: column; max-height: 76vh; }
+.rb-list { flex: 1; min-height: 120px; overflow: auto; margin: var(--s3) 0 0; border-top: 1px solid var(--line); }
+.rb-row { display: grid; grid-template-columns: 20px minmax(0, 1.2fr) minmax(0, 1fr) 128px 72px; gap: var(--s3); align-items: center; height: 30px; padding: 0 var(--s2); border-radius: var(--r-row); color: var(--text-2); font-size: var(--text-sm); }
+.rb-row:hover { background: var(--hover); }
+.rb-row.sel { background: var(--accent-soft); }
+.rb-row.head { color: var(--text-3); font-size: var(--text-xs); position: sticky; top: 0; background: var(--surface, var(--bg)); }
+.rb-row span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rb-row .num { text-align: right; font-variant-numeric: tabular-nums; }
+.rb-empty { padding: var(--s5, 20px); text-align: center; color: var(--text-3); }
+
+.btn.primary.danger { background: var(--danger); }
+.cols .xh { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mlabel { padding: 6px var(--s3) 2px var(--s2); font-size: var(--text-xs); color: var(--text-3); }

@@ -3,7 +3,9 @@ import { createVirtualizer } from "@ui-sdk/core";
 import { AlertCircle, AlertTriangle, ArrowDownUp, Check, ArrowUp, FolderX, Lock, Unplug, ChevronLeft, ChevronRight, ChevronUp, LayoutGrid, List, PanelRight, Rows3, Rows4, Search, SearchX, X } from "lucide-react";
 import { Menu, MenuCheckboxItem, MenuContent, MenuContextTrigger, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger } from "@ui-sdk/react/menu";
 import { dragOut } from "../api/system";
+import { extraText, type Layout, useProps, ViewMenu } from "./columns";
 import { crumbsOf, type Item, type Sort, type SortCol } from "./folder";
+import { groupRows } from "./groups";
 import { extOf, formatCount, formatSize, splitName } from "./format";
 import { KIND_LABEL, KindIcon } from "./icons";
 import { ItemMenu, type MenuActions } from "./ItemMenu";
@@ -61,11 +63,13 @@ type Props = {
   view: View;
   setView: (v: View) => void;
   /** ações do menu de contexto que dependem do app (fixar, converter) */
+  /** colunas visíveis e agrupamento (só na lista) */
+  layout: Layout;
   actions: Pick<MenuActions, "isPinned" | "togglePin" | "convert" | "converting" | "cut" | "copyItems" | "paste" | "rename" | "trash"
     | "newFolder" | "extract" | "compress" | "showHidden" | "toggleHidden">;
 };
 
-export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, onPick, onSelectAll, query, onQuery, errors, previewOn, onTogglePreview, view, setView, actions }: Props) {
+export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, onPick, onSelectAll, query, onQuery, errors, previewOn, onTogglePreview, view, setView, layout, actions }: Props) {
   const { path, error, loading, fresh } = folder;
   const scroller = useRef<HTMLDivElement>(null);
   const filter = useRef<HTMLInputElement>(null);
@@ -83,23 +87,33 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
   }, []);
   const perRow = grid ? Math.max(1, Math.floor((width - 16) / TILE_W)) : 1;
   const rowH = grid ? TILE_H : ROW[density] ?? ROW.comfortable;
-  const live = useRef({ items, cursor, perRow, path });
-  live.current = { items, cursor, perRow, path };
+  // na lista, cada linha virtual é um item ou um cabeçalho de grupo (items já vêm agrupados do App)
+  const lines = useMemo(() => (grid ? [] : groupRows(items, layout.group)), [grid, items, layout.group]);
+  const lineOf = useMemo(() => { const m: number[] = []; lines.forEach((l, r) => { if (typeof l === "number") m[l] = r; }); return m; }, [lines]);
+  const live = useRef({ items, cursor, perRow, path, lines, lineOf });
+  live.current = { items, cursor, perRow, path, lines, lineOf };
+  const rowOf = (i: number) => (grid ? Math.floor(i / perRow) : lineOf[i] ?? i);
 
   // só as linhas visíveis vão para o DOM; o virtualizador lê os dados atuais pelo ref
   const virtual = useMemo(() => createVirtualizer({
     // na grade, cada "linha" virtual é uma fileira de blocos
-    count: () => Math.ceil(live.current.items.length / live.current.perRow),
+    count: () => (grid ? Math.ceil(live.current.items.length / live.current.perRow) : live.current.lines.length),
     estimate: () => rowH,
-    key: (i) => live.current.items[i * live.current.perRow]?.path ?? String(i),
+    key: (i) => {
+      const l = grid ? i * live.current.perRow : live.current.lines[i];
+      return typeof l === "number" ? live.current.items[l]?.path ?? String(i) : `#${l?.head}`;
+    },
     overscan: grid ? 3 : 10,
     scrollMargin: 4,
-    keep: () => [Math.floor(live.current.cursor / live.current.perRow)],
+    keep: () => [grid ? Math.floor(live.current.cursor / live.current.perRow) : live.current.lineOf[live.current.cursor] ?? 0],
   }), [rowH, perRow, grid]); // trocar densidade, vista ou largura recria o virtualizador
   useEffect(() => virtual.connect(scroller.current!), [virtual]);
-  useEffect(() => virtual.refresh(), [virtual, items, cursor]);
+  useEffect(() => virtual.refresh(), [virtual, items, cursor, lines]);
   const rows = useSyncExternalStore(virtual.subscribe, virtual.items);
-  useEffect(() => { if (items.length) virtual.scrollToIndex(Math.floor(cursor / perRow), { align: "auto" }); }, [virtual, items, cursor, perRow]);
+  useEffect(() => { if (items.length) virtual.scrollToIndex(rowOf(cursor), { align: "auto" }); }, [virtual, items, cursor, perRow, lines]);
+  // colunas extras: lê só as linhas que estão na tela
+  const shownItems = useMemo(() => (grid ? [] : rows.map((r) => lines[r.index]).filter((l): l is number => typeof l === "number").map((l) => items[l]).filter(Boolean)), [grid, rows, lines, items]);
+  const propsOf = useProps(shownItems, layout.extra && !grid);
 
   // barra de endereço: digitar ou colar um caminho (Ctrl+L, Alt+D, F4 ou clique no espaço livre das migalhas)
   const [typing, setTyping] = useState<string | null>(null);
@@ -234,21 +248,23 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
               <MenuCheckboxItem value="desc" className="mi" checked={sort.desc} onCheckedChange={(desc) => onSort({ ...sort, desc })}><MenuItemIndicator className="mind" keepMounted>{sort.desc && <Check size={14} strokeWidth={2} />}</MenuItemIndicator>Ordem decrescente</MenuCheckboxItem>
             </MenuContent>
           </Menu>
-        ) : (
+        ) : (<>
+          <ViewMenu layout={layout} />
           <button className="ib" aria-label={density === "compact" ? "Linhas confortáveis" : "Linhas compactas"} title={density === "compact" ? "Linhas confortáveis" : "Linhas compactas"}
             onClick={() => setDensity((d) => (d === "compact" ? "comfortable" : "compact"))}>
             {density === "compact" ? <Rows3 {...I} /> : <Rows4 {...I} />}
           </button>
-        )}
+        </>)}
         <span className="vsep" />
         <button className={`ib${previewOn ? " on" : ""}`} aria-label="Painel de prévia" title={previewOn ? "Esconder a prévia (Ctrl+P)" : "Mostrar a prévia (Ctrl+P)"} aria-pressed={previewOn} onClick={onTogglePreview}><PanelRight {...I} /></button>
       </div>
 
-      {!grid && <div className="cols" role="row">
-        {COLS.map(([col, label]) => {
+      {!grid && <div className="cols" role="row" style={{ gridTemplateColumns: layout.template }}>
+        {[{ id: "name", label: "Nome", sort: "name" as SortCol }, ...layout.cols].map(({ id, label, sort: col }) => {
+          if (!col) return <span key={id} role="columnheader" className="xh">{label}</span>; // extras não ordenam: são lidas só na tela
           const on = sort.col === col;
           return (
-            <button key={col} className={on ? "sorted" : ""} role="columnheader"
+            <button key={id} className={on ? "sorted" : ""} role="columnheader"
               aria-sort={on ? (sort.desc ? "descending" : "ascending") : "none"}
               onClick={() => onSort({ col, desc: on ? !sort.desc : col === "modified" || col === "size" })}>
               {label}
@@ -324,7 +340,15 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
                   );
                 })}
               </div>
-            )) : rows.map(({ index: i, start }) => {
+            )) : rows.map(({ index: r, start }) => {
+              const l = lines[r];
+              if (l === undefined) return null;
+              if (typeof l !== "number") return (
+                <div key={`#${l.head}`} className="row grp" role="presentation" style={{ transform: `translateY(${start}px)` }}>
+                  {l.head}<span className="gc">{formatCount(l.count)}</span>
+                </div>
+              );
+              const i = l;
               const it = items[i];
               if (!it) return null;
               const on = sel.marked.has(it.path);
@@ -332,17 +356,20 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
               return (
                 <div key={it.path} id={`row-${i}`} className={`row${on ? " sel" : ""}${it.hidden ? " hid" : ""}${i === cursor ? " cur" : ""}${fresh.has(it.path) ? " new" : ""}${err ? " err" : ""}`} role="option"
                   aria-selected={on} aria-setsize={items.length} aria-posinset={i + 1}
-                  style={{ transform: `translateY(${start}px)` }} {...itemEvents(it)}>
+                  style={{ transform: `translateY(${start}px)`, gridTemplateColumns: layout.template }} {...itemEvents(it)}>
                   <span className="n">
                     {it.kind === "image" || it.kind === "video"
                       ? <Thumb path={it.path} mtime={it.mtime} size={40} className="thumb" fallback={<KindIcon kind={it.kind} />} />
                       : <KindIcon kind={it.kind} />}
                     <Name name={it.name} />{fresh.has(it.path) && <span className="tag">novo</span>}</span>
-                  {err
+                  {err && layout.cols.length > 1
                     // shortcut: linha fica com 32 px (lista virtualizada de altura fixa); a mensagem inteira vai no title
-                    ? <span className="errmsg" title={err}><AlertTriangle size={14} aria-hidden />Não converteu: {err}</span>
-                    : <><span className="d">{it.modified}</span><span className="t">{kindText(it)}</span></>}
-                  <span className="sz">{it.isDir ? "" : formatSize(it.size)}</span>
+                    ? <span className="errmsg" title={err} style={{ gridColumn: `span ${layout.cols.length - 1}` }}><AlertTriangle size={14} aria-hidden />Não converteu: {err}</span>
+                    : layout.cols.map((c) => c.id === "size" ? null
+                      : c.id === "modified" ? <span key={c.id} className="d">{it.modified}</span>
+                      : c.id === "kind" ? <span key={c.id} className="t">{kindText(it)}</span>
+                      : <span key={c.id} className="x">{it.isDir ? "" : extraText(c.id, propsOf(it)) ?? "…"}</span>)}
+                  {layout.cols.some((c) => c.id === "size") && <span className="sz">{it.isDir ? "" : formatSize(it.size)}</span>}
                 </div>
               );
             })}

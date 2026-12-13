@@ -8,6 +8,9 @@ import { Main, type Nav } from "./shell/Main";
 import { Preview } from "./shell/Preview";
 import { Search, type SearchCommand } from "./shell/Search";
 import { useOps } from "./shell/Ops";
+import { useLayout } from "./shell/columns";
+import { groupItems } from "./shell/groups";
+import { RecycleBin } from "./shell/RecycleBin";
 import { UpdateStrip } from "./shell/Update";
 import { useConvert } from "./shell/Convert";
 import { emptySelection, filterByName, keepOnly, type Mods, moveCursor, pick, type Selection, selectAll, single } from "./shell/selection";
@@ -95,7 +98,10 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
   const setSort = (s: Sort) => setPref({ sort: s });
   const setView = (v: View) => { setLastView(v); setPref({ view: v }); };
   const [query, setQuery] = useState("");
-  const sorted = useMemo(() => sortItems(folder.items, sort), [folder.items, sort]);
+  const layout = useLayout();
+  const [recycle, setRecycle] = useState(false);
+  // agrupar só na lista (a grade não tem cabeçalhos de grupo)
+  const sorted = useMemo(() => groupItems(sortItems(folder.items, sort), view === "list" ? layout.group : "none"), [folder.items, sort, view, layout.group]);
   const items = useMemo(() => filterByName(sorted, query), [sorted, query]);
   const paths = useMemo(() => items.map((it) => it.path), [items]);
   const [sel, setSel] = useState<Selection>(emptySelection);
@@ -222,6 +228,7 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
     { id: "hidden", label: showHidden ? "Esconder itens ocultos" : "Mostrar itens ocultos", hint: "Ctrl+H", keywords: "sistema", run: () => setShowHidden((v) => !v) },
     { id: "up", label: "Pasta acima", hint: "Alt+↑", keywords: "subir", run: nav.up },
     { id: "undo", label: "Desfazer a última operação", hint: "Ctrl+Z", run: ops.undo },
+    { id: "recycle", label: "Abrir a Lixeira", keywords: "restaurar apagar excluídos lixo", run: () => setRecycle(true) },
     { id: "default-explorer", label: isDefault ? "Voltar a abrir pastas no Explorer do Windows" : "Usar o Jupter como explorador padrão",
       keywords: "win+e padrão pastas windows explorer", hint: isDefault ? "ligado" : undefined,
       run: () => setDefaultExplorer(!isDefault)
@@ -247,7 +254,7 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
       <Main folder={folder} nav={nav} unplugged={unplugged} items={items} total={sorted.length} sort={sort} onSort={setSort}
         sel={sel} onPick={onPick} onSelectAll={() => setSel((s) => selectAll(s, paths))}
         query={query} onQuery={setQuery} errors={conv.errors}
-        previewOn={previewOn} onTogglePreview={() => setPreviewOn((v) => !v)} view={view} setView={setView}
+        previewOn={previewOn} onTogglePreview={() => setPreviewOn((v) => !v)} view={view} setView={setView} layout={layout}
         actions={{ isPinned, togglePin, convert: conv.start, converting: conv.busy,
           cut: ops.cut, copyItems: ops.copy, paste: ops.clip ? ops.paste : undefined, rename: ops.rename, trash: ops.trash,
           newFolder: ops.newFolder, extract: ops.extract, compress: ops.compress, showHidden, toggleHidden: () => setShowHidden((v) => !v) }} />
@@ -261,6 +268,7 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
         onReveal={(h) => reveal(h.path)} commands={commands} />
       {conv.strip}
       {ops.ui}
+      <RecycleBin open={recycle} onClose={() => setRecycle(false)} onReveal={(p) => { setRecycle(false); reveal(p); }} />
       <UpdateStrip />
     </div>
   );
