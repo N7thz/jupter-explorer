@@ -11,7 +11,7 @@ import { type Hit, type IndexStatus, indexStatus, installService, revealInExplor
 import { listen } from "@tauri-apps/api/event";
 import { extOf, formatCount, formatSize } from "./format";
 import { kindOf, parentOf } from "./folder";
-import { FILTERS, optsOf, searches, tagHits, typesOf } from "./saved";
+import { FILTERS, optsOf, searches, tagHits, typesOf, withMeta } from "./saved";
 import { useTags } from "./TagViews";
 import { KindIcon } from "./icons";
 import { commandText, parseQuery, removeToken } from "./searchQuery";
@@ -50,6 +50,8 @@ export function Search({ open, onOpenChange, recent, onOpen, onReveal, commands 
   const [filter, setFilter] = useState(0);
   const [disk, setDisk] = useState("");
   const [res, setRes] = useState<SearchResult | null>(null);
+  /** itens das etiquetas já com tamanho e data lidos do disco */
+  const [tagRes, setTagRes] = useState<{ key: string; hits: Hit[] } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [status, setStatus] = useState<IndexStatus | null>(null);
   const [installing, setInstalling] = useState(false);
@@ -93,9 +95,15 @@ export function Search({ open, onOpenChange, recent, onOpen, onReveal, commands 
   const { text, chips, exts } = parsed;
   // ext: digitado vale no lugar do chip de tipo
   const type = exts.length ? -1 : filter;
-  // com etiqueta:, os itens vêm das etiquetas e não do índice
-  // shortcut: aqui os filtros de tamanho/data não se aplicam às etiquetas (a pasta salva aplica); ler metadata se fizer falta
+  // com etiqueta:, os itens vêm das etiquetas e não do índice; tamanho e data são lidos do disco para os filtros
   const tagged = tagHits(tagState, parsed, typesOf(parsed, filter));
+  const tagKey = tagged && JSON.stringify([tagged.map((h) => h.path), parsed.minSize, parsed.maxSize, parsed.modifiedAfter]);
+  useEffect(() => {
+    if (!open || !tagged) return;
+    let alive = true;
+    withMeta(tagged, parsed).then((hits) => { if (alive) setTagRes({ key: tagKey!, hits }); });
+    return () => { alive = false; };
+  }, [tagKey, open]);
   const opts = JSON.stringify(tagged ? null : optsOf(parsed, filter, disk, 200));
   useEffect(() => {
     // resposta de uma busca anterior ainda em curso não vale mais
@@ -109,7 +117,10 @@ export function Search({ open, onOpenChange, recent, onOpen, onReveal, commands 
     return () => clearTimeout(t);
   }, [opts, open, status?.drives.reduce((n, d) => n + d.entries, 0)]);
 
-  const hits: Hit[] = cmd != null ? [] : tagged ?? (q ? res?.hits ?? [] : recent.map(asHit));
+  const tagFiltered = parsed.minSize != null || parsed.maxSize != null || parsed.modifiedAfter != null;
+  // enquanto lê do disco: sem filtro de tamanho/data mostra já a lista das etiquetas
+  const tagList = tagged && (tagRes?.key === tagKey ? tagRes.hits : tagFiltered ? [] : tagged);
+  const hits: Hit[] = cmd != null ? [] : tagList || (q ? res?.hits ?? [] : recent.map(asHit));
   const byPath = new Map(hits.map((h) => [h.path, h]));
   const found = cmd == null ? [] : commands.filter((c) => cmd.split(/\s+/).every((t) => norm(`${c.label} ${c.keywords ?? ""}`).includes(t)));
   const terms = norm(text).split(/\s+/).filter((t) => t && !t.includes("\\"));

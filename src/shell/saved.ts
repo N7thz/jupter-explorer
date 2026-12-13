@@ -91,12 +91,16 @@ export async function listVirtual(path: string): Promise<Item[]> {
     q = parseQuery(s.query);
     hits = tagHits(tags.get(), q, typesOf(q, s.filter)) ?? (q.text ? (await search(optsOf(q, s.filter, s.disk, LIMIT))).hits : []);
   }
-  // itens das etiquetas não trazem tamanho/data: lê do disco e some com o que não existe mais
+  return (await withMeta(hits, q)).map(toItem);
+}
+
+/** Itens das etiquetas não trazem tamanho/data: lê do disco, some com o que não existe mais e aplica os filtros de tamanho e data. */
+export async function withMeta(hits: Hit[], q: Query): Promise<Hit[]> {
   const full = await Promise.all(hits.map(async (h) => {
     if (h.modified != null) return h;
     try { const i = await fileInfo(h.path); return { ...h, size: h.isDir ? null : i.size, modified: i.modified }; } catch { return null; }
   }));
   return full.filter((h): h is Hit => !!h
     && (q.minSize == null || (h.size ?? -1) >= q.minSize) && (q.maxSize == null || (!h.isDir && (h.size ?? Infinity) <= q.maxSize))
-    && (q.modifiedAfter == null || (h.modified ?? 0) >= q.modifiedAfter)).map(toItem);
+    && (q.modifiedAfter == null || (h.modified ?? 0) >= q.modifiedAfter));
 }
