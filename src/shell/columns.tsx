@@ -25,6 +25,7 @@ const DEFAULT: ColId[] = ["modified", "kind", "size"];
 export function useLayout() {
   const [shown, setShown] = usePref<ColId[]>("columns", DEFAULT);
   const [group, setGroup] = usePref<GroupBy>("group", "none");
+  const [dirSizes, setDirSizes] = usePref("dirSizes", false);
   const cols = COLUMNS.filter((c) => shown.includes(c.id));
   return {
     cols,
@@ -32,6 +33,10 @@ export function useLayout() {
     setGroup,
     toggle: (id: ColId) => setShown((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id])),
     template: `minmax(0, 1fr) ${cols.map((c) => `${c.width}px`).join(" ")}`,
+    /** soma o tamanho das pastas visíveis na coluna Tamanho */
+    dirSizes: dirSizes && shown.includes("size"),
+    /** ligar também mostra a coluna Tamanho */
+    toggleDirSizes: () => { if (!dirSizes && !shown.includes("size")) setShown((s) => [...s, "size"]); setDirSizes(!dirSizes); },
     /** alguma coluna precisa ler o arquivo */
     extra: cols.some((c) => c.extra),
   };
@@ -88,6 +93,7 @@ export function ViewMenu({ layout }: { layout: Layout }) {
               const on = layout.cols.includes(c);
               return <MenuCheckboxItem key={c.id} value={c.id} className="mi" checked={on} onCheckedChange={() => layout.toggle(c.id)}>{tick(on)}{c.label}</MenuCheckboxItem>;
             })}
+            <MenuCheckboxItem value="dirSizes" className="mi" checked={layout.dirSizes} onCheckedChange={layout.toggleDirSizes}>{tick(layout.dirSizes)}Tamanho das pastas</MenuCheckboxItem>
           </MenuGroup>
         <MenuSeparator className="msep" />
         <MenuGroup>

@@ -4,6 +4,7 @@ import { AlertCircle, AlertTriangle, ArrowDownUp, Check, ArrowUp, FolderX, Lock,
 import { Menu, MenuCheckboxItem, MenuContent, MenuContextTrigger, MenuGroup, MenuGroupLabel, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger } from "@ui-sdk/react/menu";
 import { dragOut } from "../api/system";
 import { extraText, type Layout, useProps, ViewMenu } from "./columns";
+import { useDirSizes } from "./dirSizes";
 import { CrumbMenu } from "./CrumbMenu";
 import { crumbsOf, type Item, type Sort, type SortCol } from "./folder";
 import { GROUP_LABEL, type GroupBy, gridMove, gridRows, type GridRow, groupRows, type Row } from "./groups";
@@ -142,6 +143,7 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
   // colunas extras: lê só as linhas que estão na tela
   const shownItems = useMemo(() => (grid ? [] : rows.map((r) => lines[r.index]).filter((l): l is number => typeof l === "number").map((l) => items[l]).filter(Boolean)), [grid, rows, lines, items]);
   const propsOf = useProps(shownItems, layout.extra && !grid);
+  const dirSizeOf = useDirSizes(shownItems, layout.dirSizes && !grid);
 
   // barra de endereço: digitar ou colar um caminho (Ctrl+L, Alt+D, F4 ou clique no espaço livre das migalhas)
   const [typing, setTyping] = useState<string | null>(null);
@@ -426,7 +428,7 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
                       : c.id === "modified" ? <span key={c.id} className="d">{it.modified}</span>
                       : c.id === "kind" ? <span key={c.id} className="t">{kindText(it)}</span>
                       : <span key={c.id} className="x">{it.isDir ? "" : extraText(c.id, propsOf(it)) ?? "…"}</span>)}
-                  {layout.cols.some((c) => c.id === "size") && <span className="sz">{it.isDir ? "" : formatSize(it.size)}</span>}
+                  {layout.cols.some((c) => c.id === "size") && <span className="sz">{!it.isDir ? formatSize(it.size) : !layout.dirSizes ? "" : dirSizeOf(it) === undefined ? "…" : dirSizeOf(it) === null ? "" : formatSize(dirSizeOf(it))}</span>}
                 </div>
               );
             })}
