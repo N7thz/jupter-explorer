@@ -167,7 +167,7 @@ fn output_for(src: &Path, to: &str) -> PathBuf {
     free_name(src.parent().unwrap_or(Path::new(".")), &stem, to)
 }
 
-fn free_name(dir: &Path, stem: &str, to: &str) -> PathBuf {
+pub(crate) fn free_name(dir: &Path, stem: &str, to: &str) -> PathBuf {
     let mut out = dir.join(format!("{stem}.{to}"));
     let mut n = 2;
     while out.exists() {
@@ -207,7 +207,7 @@ fn convert_one(src: &Path, to: &str, opts: &ConvertOpts, cancel: &AtomicBool, em
 
 // ---------- imagens ----------
 
-fn load_image(src: &Path) -> Result<image::DynamicImage, String> {
+pub(crate) fn load_image(src: &Path) -> Result<image::DynamicImage, String> {
     match image::ImageReader::open(src).and_then(|r| r.with_guessed_format()).map_err(|e| e.to_string()).and_then(|r| r.decode().map_err(|e| e.to_string())) {
         Ok(img) => Ok(img),
         // HEIC, AVIF e o que mais o Windows souber ler
@@ -267,7 +267,7 @@ fn image_to(src: &Path, out: &Path, to: &str, o: &ConvertOpts, cancel: &AtomicBo
 }
 
 /// PDF de uma página com a imagem JPEG no tamanho dela (96 dpi).
-fn pdf_with_jpeg(jpg: &[u8], w: u32, h: u32) -> Vec<u8> {
+pub(crate) fn pdf_with_jpeg(jpg: &[u8], w: u32, h: u32) -> Vec<u8> {
     let (pw, ph) = (w as f64 * 0.75, h as f64 * 0.75);
     let content = format!("q {pw:.2} 0 0 {ph:.2} 0 0 cm /Im0 Do Q");
     let mut pdf = b"%PDF-1.4\n".to_vec();

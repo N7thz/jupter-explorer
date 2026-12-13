@@ -260,7 +260,7 @@ pub fn create_folder(dir: String) -> Result<String, String> {
 }
 
 /// Registra um trabalho cancelável (mesmo `cancel_transfer`) e o tira da lista ao terminar.
-async fn job<T: Send + 'static>(ops: &OpsState, job: u32, f: impl FnOnce(Arc<AtomicBool>) -> Result<T, String> + Send + 'static) -> Result<T, String> {
+pub(crate) async fn job<T: Send + 'static>(ops: &OpsState, job: u32, f: impl FnOnce(Arc<AtomicBool>) -> Result<T, String> + Send + 'static) -> Result<T, String> {
     let stop = Arc::new(AtomicBool::new(false));
     ops.jobs.lock().unwrap().insert(job, stop.clone());
     let r = tauri::async_runtime::spawn_blocking(move || f(stop)).await.map_err(|e| e.to_string());

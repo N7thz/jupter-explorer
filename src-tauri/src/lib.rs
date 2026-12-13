@@ -4,6 +4,7 @@ mod drives;
 mod fileops;
 mod fs;
 mod preview;
+mod quick;
 mod search;
 mod shellopt;
 mod watch;
@@ -67,7 +68,13 @@ pub fn run() {
             preview::thumbnail,
             preview::office_pdf,
             preview::open_with,
-            preview::allow_asset
+            preview::allow_asset,
+            quick::rotate_images,
+            quick::merge_pdfs,
+            quick::images_to_pdf,
+            quick::set_wallpaper,
+            quick::file_hash,
+            quick::compare_files
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
