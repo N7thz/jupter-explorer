@@ -1,4 +1,5 @@
 mod convert;
+mod custom;
 mod dragout;
 mod drives;
 mod fileops;
@@ -88,6 +89,7 @@ pub fn run() {
             quick::file_hash,
             quick::compare_files,
             props::item_props,
+            custom::run_custom,
             recycle::recycle_list,
             recycle::recycle_find,
             recycle::recycle_restore,

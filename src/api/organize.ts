@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
 /** Propriedades das colunas extras; null quando não se aplica. */
-export type Props = { width: number | null; height: number | null; duration: number | null; created: number | null };
+export type Props = { width: number | null; height: number | null; duration: number | null; created: number | null; taken: number | null };
 /** Uma resposta por caminho, na mesma ordem. */
 export const itemProps = (paths: string[]) => invoke<Props[]>("item_props", { paths });
 

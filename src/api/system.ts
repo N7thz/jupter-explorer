@@ -45,3 +45,5 @@ export const defaultExplorerState = () => invoke<boolean>("default_explorer_stat
 export const setDefaultExplorer = (on: boolean) => invoke<boolean>("set_default_explorer", { on });
 /** Pasta passada na linha de comando ao abrir o app, se houver. */
 export const startupFolder = () => invoke<string | null>("startup_folder");
+/** Ação personalizada: roda o programa com os argumentos separados (sem shell). Rejeita com a mensagem pt-BR se não abrir ou terminar logo com erro. */
+export const runCustom = (program: string, args: string[], dir: string) => invoke<void>("run_custom", { program, args, dir });

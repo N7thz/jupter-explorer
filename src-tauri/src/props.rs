@@ -3,7 +3,8 @@
 
 use serde::Serialize;
 use windows::Win32::Foundation::PROPERTYKEY;
-use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PropVariantToUInt64};
+use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PropVariantToFileTime, PropVariantToUInt64};
+use windows::Win32::System::Variant::PSTF_UTC;
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 use windows::Win32::UI::Shell::PropertiesSystem::{GPS_BESTEFFORT, IPropertyStore, SHGetPropertyStoreFromParsingName};
 use windows::core::{GUID, HSTRING};
@@ -17,6 +18,8 @@ pub struct Props {
     duration: Option<u64>,
     /// ms desde epoch
     created: Option<u64>,
+    /// data em que a foto foi tirada (EXIF), ms desde epoch
+    taken: Option<u64>,
 }
 
 const fn key(guid: u128, pid: u32) -> PROPERTYKEY {
@@ -25,6 +28,18 @@ const fn key(guid: u128, pid: u32) -> PROPERTYKEY {
 const IMAGE: u128 = 0x6444048F_4C8B_11D1_8B70_080036B11A03;
 const VIDEO: u128 = 0x64440491_4C8B_11D1_8B70_080036B11A03;
 const MEDIA_DURATION: PROPERTYKEY = key(0x64440490_4C8B_11D1_8B70_080036B11A03, 3); // em 100 ns
+const PHOTO_DATE_TAKEN: PROPERTYKEY = key(0x14B81DA1_0135_4D31_96D9_6CBFC9671A99, 36867);
+
+/// Data (FILETIME) como ms desde epoch.
+fn date(store: &IPropertyStore, k: &PROPERTYKEY) -> Option<u64> {
+    unsafe {
+        let mut v = store.GetValue(k).ok()?;
+        let ft = PropVariantToFileTime(&v, PSTF_UTC).ok();
+        let _ = PropVariantClear(&mut v);
+        let t = ((ft?.dwHighDateTime as u64) << 32) | ft?.dwLowDateTime as u64;
+        (t / 10_000).checked_sub(11_644_473_600_000)
+    }
+}
 
 fn num(store: &IPropertyStore, k: &PROPERTYKEY) -> Option<u64> {
     unsafe {
@@ -46,7 +61,7 @@ fn read(path: &str) -> Props {
     };
     let pair = |g| Some((num(&store, &key(g, 3))?, num(&store, &key(g, 4))?));
     let (width, height) = pair(IMAGE).or_else(|| pair(VIDEO)).unzip();
-    Props { width, height, duration: num(&store, &MEDIA_DURATION).map(|d| d / 10_000), created }
+    Props { width, height, duration: num(&store, &MEDIA_DURATION).map(|d| d / 10_000), created, taken: date(&store, &PHOTO_DATE_TAKEN) }
 }
 
 /// Uma resposta por caminho, na mesma ordem; o que não se aplica vem null.
