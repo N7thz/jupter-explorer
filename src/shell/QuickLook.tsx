@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { createPortal } from "react-dom";
+import { Dialog, DialogBackdrop, DialogContent } from "@ui-sdk/react/dialog";
 import { ChevronLeft, ChevronRight, ExternalLink, X } from "lucide-react";
 import type { Item } from "./folder";
 import { formatCount, formatSize } from "./format";
@@ -23,11 +23,9 @@ export function QuickLook({ items, index, onMove, onOpen, onClose }: Props) {
   const it = items[index];
   const live = useRef({ items, index, onMove, onOpen, onClose });
   live.current = { items, index, onMove, onOpen, onClose };
-  const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const back = document.activeElement as HTMLElement | null;
-    box.current?.focus();
     // na captura: a lista e os atalhos da janela não veem estas teclas enquanto a prévia está aberta
     const onKey = (e: KeyboardEvent) => {
       const { items, index, onMove, onOpen, onClose } = live.current;
@@ -35,7 +33,6 @@ export function QuickLook({ items, index, onMove, onOpen, onClose }: Props) {
       if (step) { const next = items[index + step]; if (next) onMove(next.path); }
       else if (e.key === "Escape" || e.key === " ") onClose();
       else if (e.key === "Enter" && items[index]) { onClose(); onOpen(items[index]); }
-      else if (e.key === "Tab") box.current?.focus(); // o foco fica dentro do diálogo
       else return;
       e.preventDefault();
       e.stopPropagation();
@@ -45,9 +42,11 @@ export function QuickLook({ items, index, onMove, onOpen, onClose }: Props) {
   }, []);
 
   if (!it) return null;
-  return createPortal(
-    <div className="ql" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div ref={box} className="ql-box" role="dialog" aria-modal aria-label={`Prévia de ${it.name}`} tabIndex={-1}>
+  // Dialog do UI SDK: portal, foco preso, página inerte e clique fora fecha; as teclas acima ficam na captura
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogBackdrop className="ql" />
+      <DialogContent className="ql-box" initialFocus="content" aria-label={`Prévia de ${it.name}`}>
         <header className="ql-head">
           <div className="ql-title">
             <span className="ql-name" title={it.name}>{it.name}</span>
@@ -62,8 +61,7 @@ export function QuickLook({ items, index, onMove, onOpen, onClose }: Props) {
           <div className="pv-media ql-media"><Media key={`${it.path}|${it.mtime}`} item={it} onMeta={() => {}} /></div>
           <button className="ql-nav next" aria-label="Próximo" disabled={index === items.length - 1} onClick={() => onMove(items[index + 1].path)}><ChevronRight {...I} /></button>
         </div>
-      </div>
-    </div>,
-    document.body,
+      </DialogContent>
+    </Dialog>
   );
 }

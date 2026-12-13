@@ -1,9 +1,9 @@
 /* Navegação: Quick Look, árvore de pastas, menu das migalhas, menu da aba */
 
 /* Quick Look */
-.ql { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; padding: var(--s6, 32px);
+.ql { position: fixed; inset: 0; z-index: 70;
   background: color-mix(in srgb, #000 45%, transparent); animation: fade-in var(--dur-fast) var(--ease); }
-.ql-box { width: min(1100px, 100%); height: min(820px, 100%); display: flex; flex-direction: column; outline: none;
+.ql-box { position: fixed; inset: 0; z-index: 71; margin: auto; width: min(1100px, 100% - 2 * var(--s6, 32px)); height: min(820px, 100% - 2 * var(--s6, 32px)); display: flex; flex-direction: column; outline: none;
   background: var(--panel); border-radius: var(--r-panel); box-shadow: var(--shadow-dialog); overflow: hidden; }
 .ql-head { display: flex; align-items: center; gap: var(--s2); padding: var(--s2) var(--s2) var(--s2) var(--s4); border-bottom: 1px solid var(--line); }
 .ql-title { flex: 1; min-width: 0; display: flex; flex-direction: column; }
