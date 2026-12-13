@@ -8,6 +8,12 @@ Explorador de arquivos pessoal para **Windows 10/11**, feito com Tauri 2 + React
 - **Endereço e preferências.** Ctrl+L (ou Alt+D, F4, ou clique no espaço livre das migalhas) abre o endereço para digitar ou colar um caminho, inclusive de rede (`\\pc\pasta`); caminho de arquivo abre a pasta dele com o arquivo selecionado. Ordem e vista (lista ou grade) ficam lembradas por pasta. Ctrl+H mostra os itens ocultos e de sistema, esmaecidos.
 - **Compactados e tamanho de pasta.** Extrair ZIP, 7z, tar e tar.gz numa pasta nova ao lado e compactar a seleção em ZIP, com progresso, Cancelar e Ctrl+Z. A prévia de uma pasta soma o tamanho dela sob demanda.
 - **Organizar arquivos.** Nova pasta (Ctrl+Shift+N, já abrindo o renomear), recortar, copiar e colar (Ctrl+X/C/V, também entre abas), renomear (F2, inclusive vários de uma vez substituindo texto ou numerando) e mover para a Lixeira (Delete). Nada é apagado de vez: apagar vai para a Lixeira do Windows, e Ctrl+Z desfaz a última operação (devolve da Lixeira, desfaz o renomear, devolve o que foi movido, e manda cópias para a Lixeira). Mover ou apagar vários itens pede confirmação.
+- **Navegação extra.** Espaço abre a prévia em tela cheia (← e → passam de arquivo, Enter abre, Esc fecha). A lateral tem a árvore de pastas, carregada sob demanda, e a seta entre as migalhas lista as subpastas daquele nível. O endereço aceita `%APPDATA%`, `%USERPROFILE%`, `%TEMP%` e `~`. O clique direito numa aba duplica ou abre em nova janela, e arrastar a aba para fora da janela também a solta numa janela nova. O menu da área vazia abre o terminal na pasta (Windows Terminal, ou PowerShell).
+- **Dois painéis e colunas.** F3 liga dois painéis lado a lado; Tab troca o painel ativo e F5/F6 copiam/movem a seleção para a pasta do outro. A vista em colunas (ao lado de lista e grade) mostra as pastas encadeadas: → entra, ← sobe.
+- **Colunas, grupos e conflitos.** Em "Colunas e grupos" dá para ligar Criado, Dimensões e Duração e agrupar a lista por tipo, data ou tamanho. Nome repetido ao colar ou mover pergunta: substituir (o antigo vai para a Lixeira), pular ou manter os dois, com "aplicar a todos". A Lixeira do Windows abre dentro do app (Ctrl+K → "Abrir a Lixeira") para restaurar ou apagar de vez.
+- **Etiquetas e buscas salvas.** Clique direito → Etiquetas marca itens com 7 cores (nomes editáveis), mostradas como bolinhas na lista e na grade. As etiquetas ficam só no app, sem alterar o arquivo. Cada cor e cada busca salva (Ctrl+K → "Salvar esta busca") aparecem na lateral e abrem como pasta. No Ctrl+K, `etiqueta:<cor ou nome>` filtra.
+- **Ações rápidas.** No clique direito: girar imagens 90°, juntar PDFs, imagens em um PDF, usar como papel de parede e comparar dois arquivos (diff se forem texto até 2 MB). O resultado é arquivo novo ao lado, com Desfazer. A prévia calcula SHA-256 e MD5 sob demanda (clique copia).
+- **Configurações (Ctrl+,).** Também pela engrenagem na lateral ou pelo Ctrl+K: vista das pastas novas, ocultos, prévia, dois painéis, altura das linhas, grupos e colunas, busca instantânea e índice por disco, nomes das etiquetas, explorador padrão e atualizações.
 - **Clique direito e arrastar.** O menu de contexto abre, abre com…, converte, copia o caminho, fixa, mostra no Explorer e abre as Propriedades do Windows. Arquivos arrastados para outro programa (Explorer, Discord, VS Code) vão como cópia, nunca movidos.
 - **Buscar em todos os discos (Ctrl+K).** Busca por nome e caminho, sem diferenciar maiúsculas nem acentos, com filtros por tipo e por disco e o tempo da busca visível. Filtros digitados junto do texto: `>100mb`, `<1kb`, `ext:jpg,png`, `modificado:hoje`, `modificado:semana`, `modificado:mês`. Começando com `>`, o painel lista comandos (nova aba, ir para Downloads, mostrar a prévia, desfazer…).
   - Sem o serviço, o app varre os discos em segundo plano e salva o índice em `%LOCALAPPDATA%\Jupter\index`.
@@ -33,11 +39,18 @@ Explorador de arquivos pessoal para **Windows 10/11**, feito com Tauri 2 + React
 | Lista | Shift+F10 / tecla Menu | menu de contexto |
 | Lista | Ctrl+X / Ctrl+C / Ctrl+V | recortar / copiar / colar |
 | Lista | F2 / Delete | renomear / mandar para a Lixeira |
+| Lista | Espaço | prévia em tela cheia (←/→ passam, Esc fecha) |
+| Colunas | → / ← | entrar na pasta / subir |
+| Painéis | F3 | ligar / desligar dois painéis |
+| Painéis | Tab | trocar o painel ativo |
+| Painéis | F5 / F6 | copiar / mover para o outro painel |
 | Janela | Ctrl+Z | desfazer a última operação |
 | Janela | Ctrl+L / Alt+D / F4 | digitar um caminho |
 | Janela | Ctrl+Shift+N | nova pasta |
 | Janela | Ctrl+H | mostrar / esconder ocultos |
 | Janela | Ctrl+P | mostrar / esconder a prévia |
+| Janela | Ctrl+, | Configurações |
+| Migalhas | seta entre as partes | listar as subpastas daquele nível |
 | Abas | Ctrl+T, Ctrl+W, Ctrl+Tab | nova, fechar, próxima |
 | Busca | Ctrl+K | abrir |
 | Busca | Enter / Ctrl+Enter | abrir / mostrar na pasta |
@@ -74,7 +87,7 @@ cargo test --release -p jupter-index -- --include-ignored   # tempo de busca com
 ## Estrutura
 
 - `src/`: interface em React (`shell/` tem as telas, `api/` as chamadas ao Rust).
-- `src-tauri/`: o app Tauri (`fs`, `drives`, `watch`, `search`, `preview`, `convert`, `fileops`, `dragout`, `shellopt`).
+- `src-tauri/`: o app Tauri (`fs`, `drives`, `watch`, `search`, `preview`, `convert`, `fileops`, `dragout`, `shellopt`, `nav`, `props`, `recycle`, `quick`).
 - `crates/jupter-index/`: o índice de busca e o serviço `jupter-indexer` (`src/bin/indexer.rs`).
 
 ## Segurança
