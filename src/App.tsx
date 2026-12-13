@@ -12,6 +12,7 @@ import { useQuick } from "./shell/Quick";
 import { extraValue, useLayout, useProps } from "./shell/columns";
 import { groupItems } from "./shell/groups";
 import { RecycleBin } from "./shell/RecycleBin";
+import { openDupes, openSpace, SpaceViews } from "./shell/SpaceViews";
 import { virtualOf } from "./shell/saved";
 import { GLOW_K, GRAD_DEFAULT, type Gradient, Settings, type Theme } from "./shell/Settings";
 import { UpdateStrip } from "./shell/Update";
@@ -272,6 +273,10 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
     { id: "up", label: "Pasta acima", hint: hint("up"), keywords: "subir", run: nav.up },
     { id: "undo", label: "Desfazer a última operação", hint: hint("undo"), run: ops.undo },
     { id: "history", label: "Histórico de operações", hint: hint("history"), keywords: "desfazer operações recentes", run: ops.openHistory },
+    ...(virtual ? [] : [
+      { id: "space", label: "Analisar espaço desta pasta", keywords: "disco tamanho ocupa mapa maiores", run: () => openSpace(path) },
+      { id: "dupes", label: "Encontrar duplicados nesta pasta", keywords: "repetidos iguais cópias hash", run: () => openDupes(path) },
+    ]),
     { id: "recycle", label: "Abrir a Lixeira", keywords: "restaurar apagar excluídos lixo", run: () => setRecycle(true) },
     { id: "settings", label: "Configurações", hint: hint("settings"), keywords: "preferências opções ajustes", run: () => setSettings(true) },
     { id: "default-explorer", label: isDefault ? "Voltar a abrir pastas no Explorer do Windows" : "Usar o Jupter como explorador padrão",
@@ -319,6 +324,7 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
       {quick.ui}
       <RecycleBin open={recycle} onClose={() => setRecycle(false)} onReveal={(p) => { setRecycle(false); reveal(p); }} />
       <Settings open={settings} onClose={() => setSettings(false)} dual={dual} isDefault={isDefault} onDefault={setIsDefault} />
+      <SpaceViews go={nav.go} openFile={openFile} reveal={reveal} trash={ops.trashNow} />
       <UpdateStrip />
     </div>
   );

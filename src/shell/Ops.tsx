@@ -160,7 +160,8 @@ export function useOps(onReveal: (path: string) => void) {
       const n = s.done.length;
       finish(s.errors.length ? `${plural(n, "item foi", "itens foram")} para a Lixeira · ${plural(s.errors.length, "falhou", "falharam")}` : `${plural(n, "item foi", "itens foram")} para a Lixeira`,
         s, n ? { kind: "trash", paths: s.done.map((d) => d.from) } : undefined);
-    } catch (e) { finish("Não foi para a Lixeira", { done: [], errors: [{ path: paths[0], message: errText(e) }], cancelled: false }, undefined); }
+      return s.done.map((d) => d.from);
+    } catch (e) { finish("Não foi para a Lixeira", { done: [], errors: [{ path: paths[0], message: errText(e) }], cancelled: false }, undefined); return []; }
   };
 
   const doRename = async (pairs: { path: string; name: string }[]) => {
@@ -259,6 +260,8 @@ export function useOps(onReveal: (path: string) => void) {
       if (paths.length && !busy) make(`Compactando ${paths.length === 1 ? nameOf(paths[0]) : plural(paths.length, "item", "itens")}`, 1, (job) => compress(job, paths), (out) => `Compactado em ${nameOf(out)}`);
     },
     /** aviso avulso na mesma faixa (com erro, fica até dispensar) */
+    /** sem confirmar (quem chama já confirmou); Ctrl+Z desfaz; devolve o que saiu */
+    trashNow: doTrash,
     notify: (title: string, error?: string) => setStrip({ state: "done", title, errors: error ? [{ path: "", message: error }] : [] }),
     /** registra no histórico o que outra parte do app fez (conversão): desfazer manda `made` para a Lixeira */
     recordMade: (title: string, made: string[]) => { if (made.length) record(title, { kind: "copy", made }); },
