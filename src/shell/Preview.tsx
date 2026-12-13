@@ -10,6 +10,7 @@ import { formatCount, formatSize } from "./format";
 import { KindIcon } from "./icons";
 import { kindText } from "./Main";
 import { Media, type MediaMeta } from "./preview/Media";
+import { HashRow } from "./Quick";
 import { formatDuration } from "./preview/parse";
 
 const I = { size: 16, strokeWidth: 1.5, "aria-hidden": true } as const;
@@ -146,6 +147,7 @@ function Single({ item, onOpen, pinned, onTogglePin, onConvert, converting, fast
           {Number.isFinite(media.duration) && <><dt>Duração</dt><dd>{formatDuration(media.duration!)}</dd></>}
           {info && <><dt>Criado</dt><dd>{formatDate(info.created)}</dd></>}
           <dt>Modificado</dt><dd>{item.modified}</dd>
+          {!item.isDir && <><dt>Hash</dt><dd><HashRow path={item.path} /></dd></>}
           {!!info?.attrs.length && <><dt>Atributos</dt><dd>{info.attrs.join(", ")}</dd></>}
           <dt>Caminho</dt><dd className="mono">{where}</dd>
         </dl>
