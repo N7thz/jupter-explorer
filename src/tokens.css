@@ -47,6 +47,9 @@
   --grad-from: #7C3AED;
   --grad-to: #06B6D4;
   --grad: linear-gradient(135deg, var(--grad-from), var(--grad-to));
+  /* cores do fundo: começam iguais à marca; o app troca pela preferência (a marca e o destaque não mudam) */
+  --bg-c1: #7C3AED;
+  --bg-c2: #06B6D4;
   --glow-k: .6; /* intensidade do gradiente do fundo: 0 desligado … 1 forte; o app troca pela preferência */
 }
 
@@ -68,8 +71,8 @@
   --danger: #F0705F;
   --danger-soft: rgba(240, 112, 95, .12);
   --ok: #4CC38A;
-  --glow-1: rgba(124, 58, 237, .55);   /* brilho roxo do fundo */
-  --glow-2: rgba(6, 182, 212, .32);    /* brilho ciano do fundo */
+  --glow-1: color-mix(in srgb, var(--bg-c1) 55%, transparent); /* brilho do canto superior esquerdo */
+  --glow-2: color-mix(in srgb, var(--bg-c2) 32%, transparent); /* brilho do canto inferior direito */
   --glass: .52;                        /* opacidade dos painéis sobre o brilho */
   --scrim: rgba(6, 4, 12, .55);
   --shadow-dialog: 0 24px 64px rgba(0, 0, 0, .5), 0 0 0 1px var(--line-strong);
@@ -93,8 +96,8 @@
     --danger: #C8402F;
     --danger-soft: rgba(200, 64, 47, .09);
     --ok: #1F9460;
-    --glow-1: rgba(124, 58, 237, .30);
-    --glow-2: rgba(6, 182, 212, .24);
+    --glow-1: color-mix(in srgb, var(--bg-c1) 30%, transparent);
+    --glow-2: color-mix(in srgb, var(--bg-c2) 24%, transparent);
     --glass: .58;
     --scrim: rgba(30, 20, 50, .22);
     --shadow-dialog: 0 24px 64px rgba(40, 20, 80, .18), 0 0 0 1px var(--line-strong);
@@ -118,8 +121,8 @@
   --danger: #C8402F;
   --danger-soft: rgba(200, 64, 47, .09);
   --ok: #1F9460;
-  --glow-1: rgba(124, 58, 237, .30);
-  --glow-2: rgba(6, 182, 212, .24);
+  --glow-1: color-mix(in srgb, var(--bg-c1) 30%, transparent);
+  --glow-2: color-mix(in srgb, var(--bg-c2) 24%, transparent);
   --glass: .58;
   --scrim: rgba(30, 20, 50, .22);
   --shadow-dialog: 0 24px 64px rgba(40, 20, 80, .18), 0 0 0 1px var(--line-strong);

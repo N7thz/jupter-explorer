@@ -33,6 +33,12 @@
 .set-note { margin: var(--s2) 0 0; font-size: var(--text-xs); color: var(--text-3); }
 .set-err { display: flex; align-items: center; gap: var(--s2); margin: 0 0 var(--s2); font-size: var(--text-xs); color: var(--danger); overflow-wrap: anywhere; }
 .set-row .btn { flex-shrink: 0; }
+/* cores do gradiente: pares prontos em bolinhas, depois as duas cores livres */
+.set-grad { display: flex; align-items: center; gap: var(--s2); flex-shrink: 0; }
+.set-grad > button:not(.btn) { width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 1px solid var(--line-strong); cursor: pointer; }
+.set-grad > button.on { outline: 2px solid var(--accent); outline-offset: 2px; }
+.set-grad > button:focus-visible, .set-grad input:focus-visible { outline: 2px solid var(--accent-line); outline-offset: 2px; }
+.set-grad input[type="color"] { width: 28px; height: 22px; padding: 0; border: 1px solid var(--line-strong); border-radius: var(--r-row); background: none; cursor: pointer; }
 
 /* engrenagem no rodapé da lateral: fica embaixo mesmo com a lateral rolando */
 .side-set { position: sticky; bottom: calc(var(--s3) * -1); margin: auto calc(var(--s2) * -1) calc(var(--s3) * -1); padding: 0 var(--s5); height: 40px;

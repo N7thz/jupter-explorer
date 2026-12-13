@@ -13,7 +13,7 @@ import { extraValue, useLayout, useProps } from "./shell/columns";
 import { groupItems } from "./shell/groups";
 import { RecycleBin } from "./shell/RecycleBin";
 import { virtualOf } from "./shell/saved";
-import { GLOW_K, type Gradient, Settings, type Theme } from "./shell/Settings";
+import { GLOW_K, GRAD_DEFAULT, type Gradient, Settings, type Theme } from "./shell/Settings";
 import { UpdateStrip } from "./shell/Update";
 import { useConvert } from "./shell/Convert";
 import { useDual } from "./shell/Dual";
@@ -87,11 +87,14 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
   // aparência (Configurações): data-theme força claro/escuro; sem ele os tokens seguem o Windows
   const [theme] = usePref<Theme>("theme", "system");
   const [gradient] = usePref<Gradient>("gradient", "soft");
+  const [gradColors] = usePref<[string, string]>("gradColors", GRAD_DEFAULT);
   useEffect(() => {
     const root = document.documentElement;
     if (theme === "system") delete root.dataset.theme; else root.dataset.theme = theme;
     root.style.setProperty("--glow-k", String(GLOW_K[gradient] ?? GLOW_K.soft));
-  }, [theme, gradient]);
+    root.style.setProperty("--bg-c1", gradColors[0]);
+    root.style.setProperty("--bg-c2", gradColors[1]);
+  }, [theme, gradient, gradColors]);
   const [showHidden, setShowHidden] = usePref("hidden", false);
   const folder = useFolder(path, showHidden);
 
