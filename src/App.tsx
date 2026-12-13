@@ -273,6 +273,7 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
     <div className={`app${previewOn ? "" : " nopv"}${dual.cls}`}>
       <Sidebar current={path} known={known} pinned={pinned} recent={recent} drives={drives}
         onGo={nav.go}
+        onRecycle={() => setRecycle(true)}
         onRecent={reveal}
         onUnpin={(p) => setPinned((x) => (x ?? []).filter((y) => !same(y, p)))}
         onSearch={() => setSearching(true)} onSettings={() => setSettings(true)} onNewTab={nav.openInNewTab} />

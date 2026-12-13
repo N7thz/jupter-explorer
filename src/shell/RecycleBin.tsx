@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { createVirtualizer } from "@ui-sdk/core";
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
 import { LoaderCircle } from "lucide-react";
 import { type RecycleItem, recycleList, recyclePurge, recycleRestore } from "../api/organize";
@@ -9,6 +10,8 @@ import "./organize.css";
 
 const extOfName = (n: string) => (n.includes(".") ? n.split(".").pop()!.toLowerCase() : "");
 const dirOf = (p: string) => p.slice(0, p.lastIndexOf("\\")) || p;
+/** altura de uma linha (.rb-row em organize.css) */
+const ROW_H = 30;
 
 /** A Lixeira do Windows: restaurar (volta para a pasta de origem) e apagar de vez (pede confirmação). */
 export function RecycleBin({ open, onClose, onReveal }: { open: boolean; onClose: () => void; onReveal: (path: string) => void }) {
@@ -36,6 +39,21 @@ export function RecycleBin({ open, onClose, onReveal }: { open: boolean; onClose
   const all = list && list.length > 0 && marked.size === list.length;
   const n = chosen.length;
 
+  // só as linhas visíveis vão para o DOM (a Lixeira pode ter milhares de itens)
+  const box = useRef<HTMLDivElement>(null);
+  const live = useRef(list);
+  live.current = list;
+  const virtual = useMemo(() => createVirtualizer({
+    count: () => live.current?.length ?? 0,
+    estimate: () => ROW_H,
+    key: (i) => live.current?.[i]?.id ?? String(i),
+    scrollMargin: ROW_H, // cabeçalho fixo
+  }), []);
+  const shown = !confirm && !!list?.length;
+  useEffect(() => (shown && box.current ? virtual.connect(box.current) : undefined), [virtual, shown]);
+  useEffect(() => virtual.refresh(), [virtual, list]);
+  const rows = useSyncExternalStore(virtual.subscribe, virtual.items);
+
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogBackdrop className="scrim" />
@@ -52,7 +70,7 @@ export function RecycleBin({ open, onClose, onReveal }: { open: boolean; onClose
         ) : (
           <>
             <DialogTitle className="ask-t">Lixeira{list ? ` · ${formatCount(list.length)} ${list.length === 1 ? "item" : "itens"}` : ""}</DialogTitle>
-            <div className="rb-list" role="listbox" aria-label="Itens na Lixeira" aria-multiselectable>
+            <div className="rb-list" ref={box} role="listbox" aria-label="Itens na Lixeira" aria-multiselectable>
               {list === null && !err ? <div className="rb-empty"><LoaderCircle className="spin" size={18} aria-hidden /> Lendo a Lixeira…</div>
                 : list?.length === 0 ? <div className="rb-empty">A Lixeira está vazia.</div>
                 : list && <>
@@ -60,8 +78,11 @@ export function RecycleBin({ open, onClose, onReveal }: { open: boolean; onClose
                     <input type="checkbox" aria-label="Marcar todos" checked={!!all} onChange={() => setMarked(all ? new Set() : new Set(list.map((i) => i.id)))} />
                     <span>Nome</span><span>Estava em</span><span>Apagado</span><span className="num">Tamanho</span>
                   </div>
-                  {list.map((it) => (
-                    <div key={it.id} className={`rb-row${marked.has(it.id) ? " sel" : ""}`} role="option" aria-selected={marked.has(it.id)} onClick={() => toggle(it.id)}>
+                  <div style={{ position: "relative", height: virtual.size() }}>
+                  {rows.map(({ index }) => list[index]).map((it, j) => it && (
+                    <div key={it.id} className={`rb-row${marked.has(it.id) ? " sel" : ""}`} role="option" aria-selected={marked.has(it.id)} onClick={() => toggle(it.id)}
+                      aria-setsize={list.length} aria-posinset={rows[j].index + 1}
+                      style={{ position: "absolute", top: 0, left: 0, right: 0, transform: `translateY(${rows[j].start}px)` }}>
                       <input type="checkbox" checked={marked.has(it.id)} onChange={() => toggle(it.id)} onClick={(e) => e.stopPropagation()} aria-label={it.name} />
                       <span title={it.name} style={{ display: "flex", gap: 8, alignItems: "center" }}><KindIcon kind={kindOf(it.isDir, extOfName(it.name))} />{it.name}</span>
                       <span title={dirOf(it.original)}>{dirOf(it.original)}</span>
@@ -69,6 +90,7 @@ export function RecycleBin({ open, onClose, onReveal }: { open: boolean; onClose
                       <span className="num">{it.size == null ? "" : formatSize(it.size)}</span>
                     </div>
                   ))}
+                  </div>
                 </>}
             </div>
             <p className={`ask-err${err ? " on" : ""}`} role="alert">{err}</p>
