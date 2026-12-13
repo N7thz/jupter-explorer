@@ -10,6 +10,7 @@ import type { Item } from "./folder";
 import { formatCount } from "./format";
 import { LABEL, useTargets } from "./Preview";
 import { QuickItems, type QuickActions } from "./Quick";
+import { TagMenu } from "./TagViews";
 
 const I = { size: 16, strokeWidth: 1.5, "aria-hidden": true } as const;
 
@@ -126,6 +127,7 @@ export function ItemMenu({ items, folder, all, a }: { items: Item[]; folder: str
           {one && EXTRACTABLE.test(one.name) && <Act icon={<PackageOpen {...I} />} label="Extrair aqui" onSelect={() => a.extract(one)} />}
           <Act icon={<FileArchive {...I} />} label="Compactar em ZIP" onSelect={() => a.compress(items.map((i) => i.path))} />
           <QuickItems items={items} q={a.quick} />
+          <TagMenu items={items} />
           <MenuSeparator className="msep" />
           <Act icon={<Scissors {...I} />} label="Recortar" onSelect={() => a.cut(items.map((i) => i.path))} />
           <Act icon={<CopyPlus {...I} />} label="Copiar" onSelect={() => a.copyItems(items.map((i) => i.path))} />

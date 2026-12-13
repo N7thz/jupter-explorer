@@ -6,6 +6,7 @@ import { FolderTree } from "./FolderTree";
 import { formatSize } from "./format";
 import { KindIcon } from "./icons";
 import { load, save } from "./store";
+import { SideTags } from "./TagViews";
 
 const I = { size: 16, strokeWidth: 1.5, "aria-hidden": true } as const;
 const DRIVE_ICON = { fixed: HardDrive, removable: Usb, network: Network, cdrom: Disc, other: HardDrive } as const;
@@ -65,6 +66,8 @@ export function Sidebar({ current, known, pinned, recent, drives, onGo, onRecent
           </button>
         );
       })}
+
+      <SideTags current={current} onGo={onGo} />
 
       <div className="sec">Discos</div>
       {drives.map((d) => {
