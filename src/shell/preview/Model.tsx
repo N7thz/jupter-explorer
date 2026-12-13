@@ -4,16 +4,26 @@ import {
 } from "three";
 import { useEffect, useRef } from "react";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { assetUrl } from "../../api/preview";
 import "./model.css";
+import { gltfFiles } from "./parse";
 
-type Props = { url: string; ext: string; onMeta: (dims: string) => void; onError: (message: string) => void };
+type Props = { url: string; path: string; ext: string; onMeta: (dims: string) => void; onError: (message: string) => void };
 
 /** Carrega só o loader do formato, para não puxar todos juntos. */
-async function parse(ext: string, buf: ArrayBuffer): Promise<Object3D> {
+async function parse(ext: string, buf: ArrayBuffer, path: string): Promise<Object3D> {
   switch (ext) {
     case "glb": case "gltf": {
       const { GLTFLoader } = await import("three/examples/jsm/loaders/GLTFLoader.js");
-      return (await new GLTFLoader().parseAsync(buf, "")).scene;
+      const loader = new GLTFLoader();
+      if (ext === "gltf") {
+        // .bin e texturas ao lado: libera cada um no asset protocol e troca o caminho relativo pela URL dele
+        const urls = new Map<string, string>();
+        await Promise.all([...gltfFiles(JSON.parse(new TextDecoder().decode(buf)), path)]
+          .map(async ([uri, file]) => urls.set(uri, await assetUrl(file).catch(() => uri))));
+        loader.manager.setURLModifier((u) => urls.get(u) ?? u);
+      }
+      return (await loader.parseAsync(buf, "")).scene;
     }
     case "obj": {
       const { OBJLoader } = await import("three/examples/jsm/loaders/OBJLoader.js");
@@ -50,7 +60,7 @@ function disposeAll(root: Object3D) {
   });
 }
 
-export default function Model({ url, ext, onMeta, onError }: Props) {
+export default function Model({ url, path, ext, onMeta, onError }: Props) {
   const host = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -62,7 +72,7 @@ export default function Model({ url, ext, onMeta, onError }: Props) {
       const res = await fetch(url);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const buf = await res.arrayBuffer();
-      const model = await parse(ext, buf);
+      const model = await parse(ext, buf, path);
       if (!alive) return disposeAll(model);
 
       let tris = 0;
@@ -122,8 +132,7 @@ export default function Model({ url, ext, onMeta, onError }: Props) {
         renderer.domElement.remove();
       };
     })().catch((e) => alive && onError(
-      // shortcut: gltf com .bin/texturas externos não carrega (o asset protocol libera um arquivo por vez); só .glb, ou .gltf autocontido
-      ext === "gltf" ? "Este .gltf provavelmente depende de arquivos externos (.bin, texturas), que a prévia não carrega. Use um .glb."
+      ext === "gltf" ? "Não deu para abrir o .gltf: falta algum arquivo que ele usa (.bin, texturas) ou ele fica fora da pasta do modelo."
         : `Não deu para abrir o modelo: ${e instanceof Error ? e.message : e}`,
     ));
 

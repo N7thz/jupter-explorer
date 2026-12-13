@@ -167,7 +167,7 @@ function Model3d({ item, onMeta }: Props) {
   return (
     <Wait item={item} load={() => assetUrl(item.path)}>{(url) => (
       <Suspense fallback={<Msg item={item}>Carregando…</Msg>}>
-        <Model url={url} ext={item.ext} onMeta={(dims) => onMeta({ dims })} onError={setError} />
+        <Model url={url} path={item.path} ext={item.ext} onMeta={(dims) => onMeta({ dims })} onError={setError} />
       </Suspense>
     )}</Wait>
   );

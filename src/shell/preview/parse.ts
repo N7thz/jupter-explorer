@@ -57,3 +57,22 @@ export function parseTime(text: string): number | null {
   if (parts.slice(1).some((p) => Number(p) >= 60)) return null;
   return parts.reduce((s, p) => s * 60 + Number(p), 0);
 }
+
+/** Arquivos externos de um .gltf (buffers e imagens) → caminho no disco. Só dentro da pasta do .gltf: "..", caminho absoluto e URL ficam de fora. */
+export function gltfFiles(json: { buffers?: { uri?: string }[]; images?: { uri?: string }[] }, gltfPath: string): Map<string, string> {
+  const dir = gltfPath.slice(0, gltfPath.lastIndexOf("\\"));
+  const out = new Map<string, string>();
+  for (const { uri } of [...(json.buffers ?? []), ...(json.images ?? [])]) {
+    if (!uri || /^[a-z][\w+.-]*:|^[\\/]/i.test(uri)) continue; // data:, http:, C:\, /raiz
+    let rel: string;
+    try { rel = decodeURIComponent(uri); } catch { continue; }
+    const parts: string[] = [];
+    let ok = true;
+    for (const p of rel.split(/[\\/]/)) {
+      if (p === "..") ok = parts.pop() != null && ok;
+      else if (p && p !== ".") parts.push(p);
+    }
+    if (ok && parts.length) out.set(uri, `${dir}\\${parts.join("\\")}`);
+  }
+  return out;
+}
