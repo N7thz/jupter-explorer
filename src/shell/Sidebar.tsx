@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ChevronRight, Disc, Download, HardDrive, Home, Network, Search, Usb, X } from "lucide-react";
+import { ChevronRight, Disc, Download, HardDrive, Home, Network, Search, Settings, Usb, X } from "lucide-react";
 import type { Drive } from "../api/system";
 import { kindOf, nameOf } from "./folder";
 import { FolderTree } from "./FolderTree";
@@ -23,6 +23,7 @@ type Props = {
   onRecent: (path: string) => void;
   onUnpin: (path: string) => void;
   onSearch: () => void;
+  onSettings: () => void;
   /** clique do meio na árvore */
   onNewTab?: (path: string) => void;
 };
@@ -32,7 +33,7 @@ const driveName = (d: Drive) => { const letter = d.root.replace(/\\$/, ""); retu
 const driveIcon = (d: Drive) => { const Icon = DRIVE_ICON[d.kind]; return <Icon {...I} />; };
 const extOfName = (n: string) => (n.includes(".") ? n.split(".").pop()!.toLowerCase() : "");
 
-export function Sidebar({ current, known, pinned, recent, drives, onGo, onRecent, onUnpin, onSearch, onNewTab }: Props) {
+export function Sidebar({ current, known, pinned, recent, drives, onGo, onRecent, onUnpin, onSearch, onSettings, onNewTab }: Props) {
   const [treeOpen, setTreeOpen] = useState(() => load<boolean>("tree", true));
   useEffect(() => save("tree", treeOpen), [treeOpen]);
   const label = (p: string) =>
@@ -87,6 +88,7 @@ export function Sidebar({ current, known, pinned, recent, drives, onGo, onRecent
       </button>
       {treeOpen && <FolderTree current={current} onGo={onGo} onNewTab={onNewTab}
         roots={drives.map((d) => ({ path: d.root, name: driveName(d), icon: driveIcon(d) }))} />}
+      <button className="nav side-set" onClick={onSettings}><Settings {...I} /><span>Configurações</span><span className="kbd">Ctrl ,</span></button>
     </aside>
   );
 }

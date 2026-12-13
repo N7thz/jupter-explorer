@@ -3,12 +3,22 @@ import { check, type Update as Upd } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { Download, LoaderCircle, X } from "lucide-react";
 
+// "Procurar atualização" nas Configurações mostra o achado nesta mesma faixa
+let show: ((u: Upd) => void) | null = null;
+/** Procura agora; devolve a versão nova ou null se já está na mais nova. */
+export async function checkNow() {
+  const u = await check();
+  if (u) show?.(u);
+  return u?.version ?? null;
+}
+
 /** Procura versão nova (releases do GitHub) alguns segundos depois de abrir; só no app instalado. */
 export function UpdateStrip() {
   const [up, setUp] = useState<Upd | null>(null);
   const [state, setState] = useState<"idle" | "installing" | "failed">("idle");
   const [pct, setPct] = useState(0);
   const [msg, setMsg] = useState("");
+  useEffect(() => { show = setUp; return () => { show = null; }; }, []);
 
   useEffect(() => {
     if (!import.meta.env.PROD) return;

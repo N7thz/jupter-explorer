@@ -5,7 +5,7 @@ import { itemProps, type Props } from "../api/organize";
 import { formatDate, type SortCol } from "./folder";
 import { GROUP_LABEL, type GroupBy } from "./groups";
 import { formatDuration } from "./preview/parse";
-import { load, save } from "./store";
+import { usePref } from "./store";
 import "./organize.css";
 
 export type ColId = "modified" | "created" | "kind" | "dims" | "duration" | "size";
@@ -23,10 +23,8 @@ const DEFAULT: ColId[] = ["modified", "kind", "size"];
 
 /** Colunas visíveis e agrupamento da lista (valem para todas as pastas). */
 export function useLayout() {
-  const [shown, setShown] = useState<ColId[]>(() => load<ColId[]>("columns", DEFAULT));
-  const [group, setGroup] = useState<GroupBy>(() => load<GroupBy>("group", "none"));
-  useEffect(() => save("columns", shown), [shown]);
-  useEffect(() => save("group", group), [group]);
+  const [shown, setShown] = usePref<ColId[]>("columns", DEFAULT);
+  const [group, setGroup] = usePref<GroupBy>("group", "none");
   const cols = COLUMNS.filter((c) => shown.includes(c.id));
   return {
     cols,

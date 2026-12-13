@@ -12,12 +12,13 @@ import { useQuick } from "./shell/Quick";
 import { useLayout } from "./shell/columns";
 import { groupItems } from "./shell/groups";
 import { RecycleBin } from "./shell/RecycleBin";
+import { Settings } from "./shell/Settings";
 import { UpdateStrip } from "./shell/Update";
 import { useConvert } from "./shell/Convert";
 import { useDual } from "./shell/Dual";
 import { emptySelection, filterByName, keepOnly, type Mods, moveCursor, pick, type Selection, selectAll, single } from "./shell/selection";
 import { type Known, Sidebar } from "./shell/Sidebar";
-import { load, save } from "./shell/store";
+import { load, save, usePref } from "./shell/store";
 import * as T from "./shell/tabs";
 import { useFolder } from "./shell/useFolder";
 import { isMainWindow, openWindow, windowFolder } from "./shell/windows";
@@ -82,15 +83,13 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
   const tab = T.activeTab(tabs);
   const path = T.pathOf(tab);
   const home = known?.home ?? "C:\\";
-  const [showHidden, setShowHidden] = useState(() => load<boolean>("hidden", false));
-  useEffect(() => save("hidden", showHidden), [showHidden]);
+  const [showHidden, setShowHidden] = usePref("hidden", false);
   const folder = useFolder(path, showHidden);
 
   // ordem e vista lembradas por pasta; pasta nova herda a última vista usada
   const [prefs, setPrefs] = useState<Record<string, FolderPrefs>>(() => load("folderPrefs", {}));
   useEffect(() => save("folderPrefs", prefs), [prefs]);
-  const [lastView, setLastView] = useState<View>(() => load<View>("view", "list"));
-  useEffect(() => save("view", lastView), [lastView]);
+  const [lastView, setLastView] = usePref<View>("view", "list");
   const here = prefs[path.toLowerCase()] ?? {};
   const sort: Sort = here.sort ?? { col: "name", desc: false };
   const view: View = here.view ?? lastView;
@@ -105,14 +104,14 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
   const [query, setQuery] = useState("");
   const layout = useLayout();
   const [recycle, setRecycle] = useState(false);
+  const [settings, setSettings] = useState(false);
   // agrupar só na lista (a grade não tem cabeçalhos de grupo)
   const sorted = useMemo(() => groupItems(sortItems(folder.items, sort), view === "list" ? layout.group : "none"), [folder.items, sort, view, layout.group]);
   const items = useMemo(() => filterByName(sorted, query), [sorted, query]);
   const paths = useMemo(() => items.map((it) => it.path), [items]);
   const [sel, setSel] = useState<Selection>(emptySelection);
   const [searching, setSearching] = useState(false);
-  const [previewOn, setPreviewOn] = useState(() => load<boolean>("preview", true));
-  useEffect(() => save("preview", previewOn), [previewOn]);
+  const [previewOn, setPreviewOn] = usePref("preview", true);
   const want = useRef<string | null>(null); // item a selecionar quando a pasta carregar (ex.: arquivo recente)
 
   const upd = (f: (s: T.TabsState) => T.TabsState) => setTabs((s) => (s ? f(s) : s));
@@ -194,6 +193,7 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
       const { nav, home, tab, folder } = live.current;
       const k = e.key.toLowerCase();
       if (e.ctrlKey && k === "k") setSearching(true);
+      else if (e.ctrlKey && k === ",") setSettings(true);
       else if (e.ctrlKey && k === "t") upd((s) => T.open(s, home));
       else if (e.ctrlKey && k === "w") upd((s) => T.close(s, tab.id, home));
       else if (e.ctrlKey && k === "tab") upd((s) => T.cycle(s, e.shiftKey ? -1 : 1));
@@ -251,6 +251,7 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
     { id: "up", label: "Pasta acima", hint: "Alt+↑", keywords: "subir", run: nav.up },
     { id: "undo", label: "Desfazer a última operação", hint: "Ctrl+Z", run: ops.undo },
     { id: "recycle", label: "Abrir a Lixeira", keywords: "restaurar apagar excluídos lixo", run: () => setRecycle(true) },
+    { id: "settings", label: "Configurações", hint: "Ctrl+,", keywords: "preferências opções ajustes", run: () => setSettings(true) },
     { id: "default-explorer", label: isDefault ? "Voltar a abrir pastas no Explorer do Windows" : "Usar o Jupter como explorador padrão",
       keywords: "win+e padrão pastas windows explorer", hint: isDefault ? "ligado" : undefined,
       run: () => setDefaultExplorer(!isDefault)
@@ -268,7 +269,7 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
         onGo={nav.go}
         onRecent={reveal}
         onUnpin={(p) => setPinned((x) => (x ?? []).filter((y) => !same(y, p)))}
-        onSearch={() => setSearching(true)} onNewTab={nav.openInNewTab} />
+        onSearch={() => setSearching(true)} onSettings={() => setSettings(true)} onNewTab={nav.openInNewTab} />
       <TitleBar tabs={tabs}
         onActivate={(id) => upd((s) => ({ ...s, active: id }))}
         onClose={(id) => upd((s) => T.close(s, id, home))}
@@ -294,6 +295,7 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
       {ops.ui}
       {quick.ui}
       <RecycleBin open={recycle} onClose={() => setRecycle(false)} onReveal={(p) => { setRecycle(false); reveal(p); }} />
+      <Settings open={settings} onClose={() => setSettings(false)} dual={dual} isDefault={isDefault} onDefault={setIsDefault} />
       <UpdateStrip />
     </div>
   );

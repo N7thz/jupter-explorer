@@ -15,7 +15,7 @@ import { TagDots } from "./TagViews";
 import { QuickLook } from "./QuickLook";
 import type { Mods, Selection } from "./selection";
 import { Miller } from "./Miller";
-import { load, save } from "./store";
+import { usePref } from "./store";
 import type { useFolder } from "./useFolder";
 
 export type Nav = {
@@ -82,8 +82,7 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
   const scroller = useRef<HTMLDivElement>(null);
   const filter = useRef<HTMLInputElement>(null);
   const cursor = Math.max(0, items.findIndex((it) => it.path === sel.cursor));
-  const [density, setDensity] = useState<Density>(() => load<Density>("density", "comfortable"));
-  useEffect(() => save("density", density), [density]);
+  const [density, setDensity] = usePref<Density>("density", "comfortable");
   const grid = view === "grid";
   const miller = view === "columns";
   // nas colunas a lista mostra só o nome, sem grupos

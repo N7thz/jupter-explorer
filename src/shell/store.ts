@@ -1,3 +1,5 @@
+import { useCallback, useSyncExternalStore } from "react";
+
 // Preferências que sobrevivem entre aberturas (abas, fixados, recentes), no localStorage do WebView.
 export function load<T>(key: string, fallback: T): T {
   try {
@@ -10,4 +12,34 @@ export function load<T>(key: string, fallback: T): T {
 
 export function save(key: string, value: unknown) {
   try { localStorage.setItem(`jupter.${key}`, JSON.stringify(value)); } catch { /* cheio ou bloqueado: perde só a preferência */ }
+}
+
+// Preferência compartilhada: quem lê a mesma chave (lista, segundo painel, Configurações) vê a mudança na hora.
+const vals = new Map<string, unknown>();
+const subs = new Map<string, Set<() => void>>();
+export const prefs = {
+  get<T>(key: string, fallback: T): T {
+    if (!vals.has(key)) vals.set(key, load(key, fallback));
+    return vals.get(key) as T;
+  },
+  set<T>(key: string, fallback: T, v: T | ((old: T) => T)) {
+    const old = prefs.get(key, fallback);
+    const next = typeof v === "function" ? (v as (old: T) => T)(old) : v;
+    if (Object.is(next, old)) return;
+    vals.set(key, next);
+    save(key, next);
+    subs.get(key)?.forEach((f) => f());
+  },
+  subscribe(key: string, f: () => void) {
+    if (!subs.has(key)) subs.set(key, new Set());
+    subs.get(key)!.add(f);
+    return () => { subs.get(key)!.delete(f); };
+  },
+};
+
+/** Como useState, mas salvo e igual em todo componente que usa a mesma chave. */
+export function usePref<T>(key: string, fallback: T) {
+  const v = useSyncExternalStore(useCallback((f: () => void) => prefs.subscribe(key, f), [key]), () => prefs.get(key, fallback));
+  const set = useCallback((x: T | ((old: T) => T)) => prefs.set(key, fallback, x), [key]);
+  return [v, set] as const;
 }
