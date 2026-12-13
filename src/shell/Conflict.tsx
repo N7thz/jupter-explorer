@@ -4,6 +4,7 @@ import { listDir } from "../api/fs";
 import { fileInfo } from "../api/preview";
 import { formatDate } from "./folder";
 import { formatCount, formatSize } from "./format";
+import { Check } from "./controls";
 import "./organize.css";
 
 export type Choice = "replace" | "skip" | "both" | "merge";
@@ -60,7 +61,7 @@ export function ConflictDialog({ list, dest, onDone }: { list: Conflict[]; dest:
           {side("O que já está lá", c.dstSize, c.dstTime, (c.dstTime ?? 0) > (c.srcTime ?? 0))}
         </div>
         {rest > 0 && (
-          <label className="cf-all"><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />Fazer o mesmo nos outros {formatCount(rest)} {rest === 1 ? "conflito" : "conflitos"}</label>
+          <label className="cf-all"><Check checked={all} onChange={setAll} />Fazer o mesmo nos outros {formatCount(rest)} {rest === 1 ? "conflito" : "conflitos"}</label>
         )}
         <p className="ask-b cf-hint">{c.merge ? "Mesclar junta o conteúdo das duas pastas; arquivos repetidos perguntam de novo. " : ""}Substituir manda o antigo para a Lixeira; Ctrl+Z traz de volta.</p>
         <div className="ask-a">

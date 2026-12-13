@@ -12,6 +12,8 @@ import { usePref } from "./store";
 import { COLORS, HEX, nameOf, tags } from "./tags";
 import { checkNow } from "./Update";
 import { Scroll } from "./Scroll";
+import { Switch as SdkSwitch, SwitchThumb } from "@ui-sdk/react/switch";
+import { Check, Seg } from "./controls";
 import "./settings.css";
 
 type View = "list" | "grid" | "columns";
@@ -42,19 +44,11 @@ type Props = {
   onDefault: (on: boolean) => void;
 };
 
-function Seg<T extends string>({ value, options, onChange, label }: { value: T; options: [T, string][]; onChange: (v: T) => void; label: string }) {
-  return (
-    <div className="seg" role="group" aria-label={label}>
-      {options.map(([v, t]) => <button key={v} className={v === value ? "on" : ""} aria-pressed={v === value} onClick={() => onChange(v)}>{t}</button>)}
-    </div>
-  );
-}
-
 function Switch({ label, hint, on, onChange, disabled }: { label: string; hint?: string; on: boolean; onChange: (on: boolean) => void; disabled?: boolean }) {
   return (
     <label className="set-row">
       <span className="set-l">{label}{hint && <small>{hint}</small>}</span>
-      <input type="checkbox" role="switch" className="sw" checked={on} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+      <SdkSwitch className="sw" checked={on} disabled={disabled} onCheckedChange={onChange}><SwitchThumb className="sw-thumb" /></SdkSwitch>
     </label>
   );
 }
@@ -162,7 +156,7 @@ export function Settings({ open, onClose, dual, isDefault, onDefault }: Props) {
               <div className="set-checks">
                 {COLUMNS.map((c) => (
                   <label key={c.id}>
-                    <input type="checkbox" checked={cols.includes(c.id)}
+                    <Check checked={cols.includes(c.id)}
                       onChange={() => setCols((s) => (s.includes(c.id) ? s.filter((x) => x !== c.id) : [...s, c.id]))} />
                     {c.label}
                   </label>

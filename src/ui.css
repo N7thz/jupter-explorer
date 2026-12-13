@@ -58,3 +58,11 @@
 .sa-bar[data-visible] { opacity: 1; }
 .sa-thumb { flex: none; border-radius: var(--r-pill); background: var(--line-strong); transition: background var(--dur-fast) var(--ease); }
 .sa-bar:hover .sa-thumb, .sa-thumb[data-dragging] { background: var(--text-3); }
+
+/* Checkbox */
+.chk { flex-shrink: 0; display: inline-grid; place-items: center; width: 16px; height: 16px; padding: 0; border: 1px solid var(--line-strong); border-radius: 4px; background: var(--bg); color: var(--accent-text); cursor: default;
+  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
+.chk[data-checked] { background: var(--accent); border-color: transparent; }
+.chk:focus-visible { outline: 2px solid var(--accent-line); outline-offset: 2px; }
+.chk[data-disabled] { opacity: .5; }
+.chk-ind { display: grid; }

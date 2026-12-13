@@ -388,9 +388,15 @@ img.pv-fit:not([data-loaded]) { opacity: 0; }
 .field:focus { border-color: var(--accent-line); }
 .ask label { display: flex; flex-direction: column; gap: 4px; font-size: var(--text-xs); color: var(--text-3); min-width: 0; }
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); }
-.seg { display: inline-flex; padding: 2px; margin-bottom: var(--s3); border: 1px solid var(--line); border-radius: var(--r-row); }
-.seg button { height: 26px; padding: 0 var(--s3); border-radius: 4px; color: var(--text-2); font-size: var(--text-sm); }
-.seg button.on { background: var(--accent-soft); color: var(--text); }
+.seg { position: relative; display: inline-flex; padding: 2px; margin-bottom: var(--s3); border: 1px solid var(--line); border-radius: var(--r-row); }
+/* Segmented Control do UI SDK: o realce desliza até o item marcado */
+.seg [data-slot="segmented-control-item"] { position: relative; z-index: 1; height: 26px; padding: 0 var(--s3); border-radius: 4px; color: var(--text-2); font-size: var(--text-sm); outline: none; }
+.seg [data-slot="segmented-control-item"]:hover { color: var(--text); }
+.seg [data-slot="segmented-control-item"][data-checked] { color: var(--text); }
+.seg [data-slot="segmented-control-item"]:focus-visible { box-shadow: inset 0 0 0 1px var(--accent-line); }
+.seg-ind { position: absolute; left: var(--segmented-control-indicator-left); top: var(--segmented-control-indicator-top); width: var(--segmented-control-indicator-width); height: var(--segmented-control-indicator-height);
+  border-radius: 4px; background: var(--accent-soft); transition: left var(--dur-fast) var(--ease), width var(--dur-fast) var(--ease); }
+.seg-ind:not([data-visible]) { display: none; }
 .rn-prev { list-style: none; margin: var(--s3) 0 0; padding: var(--s2) var(--s3); border-radius: var(--r-row); background: var(--hover); font-size: var(--text-xs); display: grid; gap: 2px; }
 .rn-prev li { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: var(--s2); }
 .rn-prev li > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

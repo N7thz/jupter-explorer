@@ -7,6 +7,7 @@ import { formatDate, kindOf } from "./folder";
 import { formatCount, formatSize } from "./format";
 import { KindIcon } from "./icons";
 import { Scroll } from "./Scroll";
+import { Check } from "./controls";
 import "./organize.css";
 
 const extOfName = (n: string) => (n.includes(".") ? n.split(".").pop()!.toLowerCase() : "");
@@ -76,7 +77,7 @@ export function RecycleBin({ open, onClose, onReveal }: { open: boolean; onClose
                 : list?.length === 0 ? <div className="rb-empty">A Lixeira está vazia.</div>
                 : list && <>
                   <div className="rb-row head">
-                    <input type="checkbox" aria-label="Marcar todos" checked={!!all} onChange={() => setMarked(all ? new Set() : new Set(list.map((i) => i.id)))} />
+                    <Check label="Marcar todos" checked={!!all} onChange={() => setMarked(all ? new Set() : new Set(list.map((i) => i.id)))} />
                     <span>Nome</span><span>Estava em</span><span>Apagado</span><span className="num">Tamanho</span>
                   </div>
                   <div style={{ position: "relative", height: virtual.size() }}>
@@ -84,7 +85,7 @@ export function RecycleBin({ open, onClose, onReveal }: { open: boolean; onClose
                     <div key={it.id} className={`rb-row${marked.has(it.id) ? " sel" : ""}`} role="option" aria-selected={marked.has(it.id)} onClick={() => toggle(it.id)}
                       aria-setsize={list.length} aria-posinset={rows[j].index + 1}
                       style={{ position: "absolute", top: 0, left: 0, right: 0, transform: `translateY(${rows[j].start}px)` }}>
-                      <input type="checkbox" checked={marked.has(it.id)} onChange={() => toggle(it.id)} onClick={(e) => e.stopPropagation()} aria-label={it.name} />
+                      <Check checked={marked.has(it.id)} onChange={() => toggle(it.id)} label={it.name} />
                       <span title={it.name} style={{ display: "flex", gap: 8, alignItems: "center" }}><KindIcon kind={kindOf(it.isDir, extOfName(it.name))} />{it.name}</span>
                       <span title={dirOf(it.original)}>{dirOf(it.original)}</span>
                       <span>{formatDate(it.deleted)}</span>

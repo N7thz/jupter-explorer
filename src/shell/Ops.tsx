@@ -9,6 +9,7 @@ import { formatCount } from "./format";
 import { applyRule, batchProblem, nameProblem, type Rule } from "./renameRule";
 import { recycleFind, recycleRestore } from "../api/organize";
 import { listDir } from "../api/fs";
+import { Seg } from "./controls";
 import { type Choice, type Conflict, ConflictDialog, findConflicts } from "./Conflict";
 
 const nameOf = (p: string) => p.split("\\").pop() ?? p;
@@ -311,10 +312,8 @@ function Rename({ items, onOk, onCancel }: { items: Item[]; onOk: (pairs: { path
         <input id="rn-0" ref={input} className="field" value={name} onChange={(e) => setName(e.target.value)} spellCheck={false} aria-label="Nome novo" />
       ) : (
         <>
-          <div className="seg" role="radiogroup" aria-label="Como renomear">
-            <button type="button" role="radio" aria-checked={rule.mode === "replace"} className={rule.mode === "replace" ? "on" : ""} onClick={() => setRule({ mode: "replace", find: "", with: "" })}>Substituir texto</button>
-            <button type="button" role="radio" aria-checked={rule.mode === "number"} className={rule.mode === "number" ? "on" : ""} onClick={() => setRule({ mode: "number", base: "", start: 1 })}>Numerar</button>
-          </div>
+          <Seg label="Como renomear" value={rule.mode} options={[["replace", "Substituir texto"], ["number", "Numerar"]]}
+            onChange={(m) => setRule(m === "replace" ? { mode: "replace", find: "", with: "" } : { mode: "number", base: "", start: 1 })} />
           {rule.mode === "replace" ? (
             <div className="row2">
               <label>Procurar<input id="rn-0" className="field" value={rule.find} onChange={(e) => setRule({ ...rule, find: e.target.value })} spellCheck={false} /></label>
