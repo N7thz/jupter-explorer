@@ -21,6 +21,7 @@ Explorador de arquivos pessoal para **Windows 10/11**, feito com Tauri 2 + React
 - **Buscar em todos os discos (Ctrl+K).** Busca por nome e caminho, sem diferenciar maiúsculas nem acentos, com filtros por tipo e por disco e o tempo da busca visível. Filtros digitados junto do texto: `>100mb`, `<1kb`, `ext:jpg,png`, `modificado:hoje`, `modificado:semana`, `modificado:mês`. Começando com `>`, o painel lista comandos (nova aba, ir para Downloads, mostrar a prévia, desfazer…).
   - Sem o serviço, o app varre os discos em segundo plano e salva o índice em `%LOCALAPPDATA%\Jupter\index`.
   - Com o serviço `jupter-indexer` ativado pelo botão "Ativar busca instantânea" (pede admin uma vez), a MFT do NTFS é lida e o USN journal mantém o índice em dia.
+  - O Google Drive para computador (unidade "Google Drive", em geral G:) aparece na lateral com ícone de nuvem e funciona como qualquer pasta, mas fica fora do índice, para não listar a nuvem inteira pela rede.
 - **Prévia.** Mostra imagem, texto e código com destaque, PDF, áudio e vídeo, conteúdo de ZIP/7z/tar, planilhas, Word/Excel/PowerPoint (primeira página pela miniatura do Windows e o documento inteiro como PDF, se o Office estiver instalado), Markdown renderizado (com "Código" para ver o fonte; imagens relativas aparecem, as da internet não), fontes TTF/OTF/WOFF/WOFF2 (nome e amostras de 12 a 56 px), EPUB (capa, título, autor, editora e índice), e-mail .eml (De, Para, Cc, Assunto, Data, corpo em texto e anexos) e hex, com miniaturas do Windows na lista e o botão "Abrir com…".
 - **Converter em um clique.** O original nunca é alterado: o resultado é um arquivo novo ao lado, e Desfazer apaga só o que foi gerado. Antes de converter, uma janela oferece as opções do formato: qualidade e tamanho para JPG/WebP/AVIF, tamanho para PNG, trecho e resolução para vídeo. O clique direito na área vazia converte todos os arquivos de um tipo da pasta.
 
@@ -81,7 +82,7 @@ bun run release       # instalador assinado + latest.json em target/release/bund
 
 O `release` assina com a chave privada em `%USERPROFILE%\.tauri\jupter-updater.key` (fora do repositório; gere uma com `bunx tauri signer generate -w "%USERPROFILE%\.tauri\jupter-updater.key" -p ""`) e no fim mostra o comando `gh release create` para publicar. Ele não publica nada sozinho. O `bun run tauri build` direto falha sem a chave, porque o build gera os artefatos de atualização.
 
-Antes do dev e do build, `scripts/sidecar.mjs` compila o `jupter-indexer` e baixa o FFmpeg uma vez (cerca de 115 MB, com o SHA-256 conferido) para `src-tauri/binaries/`.
+Antes do dev e do build, `scripts/sidecar.mjs` compila o `jupter-indexer` e baixa o FFmpeg uma vez (cerca de 115 MB, com o SHA-256 conferido) para `src-tauri/binaries/`. Se o serviço instalado estiver rodando de `target\debug`, o exe fica travado: no dev o script avisa e segue com o já compilado; para atualizá-lo, pare o serviço (`sc stop jupter-indexer`), rode o dev e religue (`sc start jupter-indexer`).
 
 Testes:
 

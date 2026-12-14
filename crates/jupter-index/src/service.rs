@@ -16,7 +16,7 @@ use windows_sys::Win32::UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, 
 pub const NAME: &str = "jupter-indexer";
 const DRIVE_FIXED: u32 = 3;
 
-/// Discos fixos ("C:\") e se são NTFS.
+/// Discos fixos ("C:\") e se são NTFS, sem o Google Drive.
 pub fn fixed_drives() -> Vec<(String, bool)> {
     let mask = unsafe { GetLogicalDrives() };
     (0..26u8)
@@ -28,11 +28,12 @@ pub fn fixed_drives() -> Vec<(String, bool)> {
                 return None;
             }
             let mut fs = [0u16; 32];
+            let mut label = [0u16; 261];
             let ok = unsafe {
                 GetVolumeInformationW(
                     wide.as_ptr(),
-                    std::ptr::null_mut(),
-                    0,
+                    label.as_mut_ptr(),
+                    label.len() as u32,
                     std::ptr::null_mut(),
                     std::ptr::null_mut(),
                     std::ptr::null_mut(),
@@ -41,6 +42,12 @@ pub fn fixed_drives() -> Vec<(String, bool)> {
                 )
             };
             let len = fs.iter().position(|&c| c == 0).unwrap_or(0);
+            let llen = label.iter().position(|&c| c == 0).unwrap_or(0);
+            // Google Drive para computador monta como disco fixo: varrer seria listar a nuvem inteira pela rede.
+            // shortcut: reconhece pelo nome padrão do volume; se a pessoa renomear, trocar por checar o driver do DriveFS
+            if String::from_utf16_lossy(&label[..llen]) == "Google Drive" {
+                return None;
+            }
             Some((root, ok != 0 && String::from_utf16_lossy(&fs[..len]) == "NTFS"))
         })
         .collect()

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ChevronRight, Disc, Download, HardDrive, Home, Network, Search, Settings, Trash2, Usb, X } from "lucide-react";
+import { ChevronRight, Cloud, Disc, Download, HardDrive, Home, Network, Search, Settings, Trash2, Usb, X } from "lucide-react";
 import type { Drive } from "../api/system";
 import { kindOf, nameOf } from "./folder";
 import { FolderTree } from "./FolderTree";
@@ -32,7 +32,7 @@ type Props = {
 
 const sameDir = (a: string, b: string) => a.replace(/\\+$/, "").toLowerCase() === b.replace(/\\+$/, "").toLowerCase();
 const driveName = (d: Drive) => { const letter = d.root.replace(/\\$/, ""); return d.label ? `${d.label} (${letter})` : letter; };
-const driveIcon = (d: Drive) => { const Icon = DRIVE_ICON[d.kind]; return <Icon {...I} />; };
+const driveIcon = (d: Drive) => { const Icon = d.label === "Google Drive" ? Cloud : DRIVE_ICON[d.kind]; return <Icon {...I} />; };
 const extOfName = (n: string) => (n.includes(".") ? n.split(".").pop()!.toLowerCase() : "");
 
 export function Sidebar({ current, known, pinned, recent, drives, onGo, onRecent, onUnpin, onSearch, onSettings, onRecycle, onNewTab }: Props) {
