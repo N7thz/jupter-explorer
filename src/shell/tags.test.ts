@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { colorByName, moved, tagsOf, type TagState, toggle } from "./tags";
+import { colorByName, moved, tagsOf, type TagState, toggle, withIds } from "./tags";
 
 const empty: TagState = { names: {}, items: {} };
 
@@ -31,4 +31,13 @@ test("colorByName aceita a cor ou o nome dado, sem acento", () => {
   expect(colorByName(s, "AZUL")).toBe("azul");
   expect(colorByName(s, "familia")).toBe("azul");
   expect(colorByName(s, "rosa")).toBeUndefined();
+});
+
+test("id do arquivo fica na etiqueta ao trocar cor e ao mover", () => {
+  let s = toggle(empty, [{ path: "C:\\a.txt", isDir: false }], "azul");
+  s = withIds(s, ["C:\\a.txt", "C:\\sumiu.txt"], ["C:\\|1|42", null]);
+  s = toggle(s, [{ path: "C:\\a.txt", isDir: false }], "verde");
+  s = moved(s, [{ from: "C:\\a.txt", to: "D:\\b.txt" }]);
+  expect(s.items["d:\\b.txt"]).toEqual({ path: "D:\\b.txt", c: ["verde", "azul"], dir: false, id: "C:\\|1|42" });
+  expect(Object.keys(s.items)).toEqual(["d:\\b.txt"]);
 });

@@ -94,8 +94,10 @@ export async function listVirtual(path: string): Promise<Item[]> {
   return (await withMeta(hits, q)).map(toItem);
 }
 
-/** Itens das etiquetas não trazem tamanho/data: lê do disco, some com o que não existe mais e aplica os filtros de tamanho e data. */
+/** Itens das etiquetas não trazem tamanho/data: acha os movidos por fora, lê do disco, some com o que não existe mais e aplica os filtros de tamanho e data. */
 export async function withMeta(hits: Hit[], q: Query): Promise<Hit[]> {
+  const to = await tags.heal(hits.filter((h) => h.modified == null).map((h) => h.path));
+  hits = hits.map((h) => { const p = to.get(h.path.toLowerCase()); return p ? { ...h, path: p, name: p.split("\\").pop() ?? p } : h; });
   const full = await Promise.all(hits.map(async (h) => {
     if (h.modified != null) return h;
     try { const i = await fileInfo(h.path); return { ...h, size: h.isDir ? null : i.size, modified: i.modified }; } catch { return null; }

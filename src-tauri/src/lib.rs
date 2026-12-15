@@ -13,6 +13,7 @@ mod recycle;
 mod search;
 mod shellopt;
 mod space;
+mod tagid;
 mod watch;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -95,6 +96,8 @@ pub fn run() {
             space::find_duplicates,
             props::item_props,
             custom::run_custom,
+            tagid::file_ids,
+            tagid::find_moved,
             recycle::recycle_list,
             recycle::recycle_find,
             recycle::recycle_restore,
