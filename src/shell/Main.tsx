@@ -310,7 +310,7 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
 
       {view === "list" && <div className="cols" role="row" style={{ gridTemplateColumns: layout.template }}>
         {[{ id: "name", label: "Nome", sort: "name" as SortCol }, ...layout.cols].map(({ id, label, sort: col }) => {
-          if (!col) return <span key={id} role="columnheader" className="xh">{label}</span>; // extras não ordenam: são lidas só na tela
+          if (!col) return <span key={id} role="columnheader" className="xh">{label}</span>; // coluna sem ordem
           const on = sort.col === col;
           return (
             <button key={id} className={on ? "sorted" : ""} role="columnheader"

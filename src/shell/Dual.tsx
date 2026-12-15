@@ -1,7 +1,7 @@
 import { type ComponentProps, type MutableRefObject, useEffect, useMemo, useRef, useState } from "react";
 import { is } from "./keys";
-import { useLayout } from "./columns";
-import { crumbsOf, type Item, type Sort, sortItems } from "./folder";
+import { extraValue, useLayout, useProps } from "./columns";
+import { crumbsOf, isExtraSort, type Item, type Sort, sortItems } from "./folder";
 import { groupItems } from "./groups";
 import { Main } from "./Main";
 import { type Selection, single } from "./selection";
@@ -163,7 +163,8 @@ function OtherPane({ tabs, showHidden, cursor, onActivate }: { tabs: T.TabsState
   const here = prefs[path.toLowerCase()] ?? {};
   const sort = here.sort ?? BY_NAME;
   const view = here.view ?? lastView;
-  const items = useMemo(() => groupItems(sortItems(folder.items, sort), view === "list" ? layout.group : "none"), [folder.items, sort, view, layout.group]);
+  const sortProps = useProps(folder.items, isExtraSort(sort.col));
+  const items = useMemo(() => groupItems(sortItems(folder.items, sort, (it) => extraValue(sort.col, sortProps(it))), view === "list" ? layout.group : "none"), [folder.items, sort, sortProps, view, layout.group]);
   const sel = useMemo(() => single(items.some((it: Item) => it.path === cursor) ? cursor : items[0]?.path ?? null), [items, cursor]);
   // o painel inativo nunca age por conta própria: o clique ativa e é repassado ao painel ativado
   const actions = useMemo(() => new Proxy({ showHidden }, { get: (t, k) => (k in t ? t[k as "showHidden"] : noop) }) as unknown as MainProps["actions"], [showHidden]);
