@@ -5,6 +5,7 @@ mod drives;
 mod fileops;
 mod fs;
 mod git;
+mod mtp;
 mod nav;
 mod preview;
 mod props;
@@ -14,6 +15,7 @@ mod search;
 mod shellopt;
 mod space;
 mod tagid;
+mod vfs;
 mod watch;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -102,7 +104,13 @@ pub fn run() {
             recycle::recycle_list,
             recycle::recycle_find,
             recycle::recycle_restore,
-            recycle::recycle_purge
+            recycle::recycle_purge,
+            vfs::vfs_devices,
+            vfs::vfs_download,
+            vfs::vfs_transfer,
+            vfs::vfs_mkdir,
+            vfs::vfs_rename,
+            vfs::vfs_delete
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

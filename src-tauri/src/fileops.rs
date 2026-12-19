@@ -13,6 +13,15 @@ pub struct OpsState {
     jobs: Mutex<HashMap<u32, Arc<AtomicBool>>>,
 }
 
+impl OpsState {
+    pub fn register(&self, job: u32, stop: Arc<AtomicBool>) {
+        self.jobs.lock().unwrap().insert(job, stop);
+    }
+    pub fn unregister(&self, job: u32) {
+        self.jobs.lock().unwrap().remove(&job);
+    }
+}
+
 #[derive(Serialize, Clone)]
 pub struct Moved {
     pub from: String,
@@ -62,7 +71,7 @@ pub fn check_name(name: &str) -> Result<(), String> {
 }
 
 /// `dir\nome`, ou `dir\nome (2).ext`, `(3)`… se já existir.
-fn free_name(dir: &Path, name: &str) -> PathBuf {
+pub(crate) fn free_name(dir: &Path, name: &str) -> PathBuf {
     let first = dir.join(name);
     if !first.exists() {
         return first;

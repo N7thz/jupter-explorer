@@ -8,18 +8,18 @@ const DIRECTORY: u32 = 0x10;
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Entry {
-    name: String,
-    path: String,
-    is_dir: bool,
-    size: u64,
-    modified: Option<u64>,
-    ext: String,
-    hidden: bool,
+    pub(crate) name: String,
+    pub(crate) path: String,
+    pub(crate) is_dir: bool,
+    pub(crate) size: u64,
+    pub(crate) modified: Option<u64>,
+    pub(crate) ext: String,
+    pub(crate) hidden: bool,
 }
 
 #[tauri::command]
 pub async fn list_dir(path: String) -> Result<Vec<Entry>, String> {
-    tauri::async_runtime::spawn_blocking(move || read_entries(&path))
+    tauri::async_runtime::spawn_blocking(move || if crate::vfs::parse(&path).is_some() { crate::vfs::list(&path) } else { read_entries(&path) })
         .await
         .map_err(|e| format!("Falha ao listar a pasta: {e}"))?
 }
