@@ -1,5 +1,6 @@
 import type { Entry } from "../api/fs";
 import type { Kind } from "./data";
+import { isVfs, vfsCrumbs } from "./vfs";
 
 export type Item = { name: string; path: string; kind: Kind; modified: string; mtime: number; size: number; isDir: boolean; ext: string; hidden?: boolean };
 
@@ -66,6 +67,7 @@ export function sortItems(items: Item[], { col, desc }: Sort, extra?: (it: Item)
 
 /** "D:\estudos\fotos" → [["D:", "D:\"], ["estudos", "D:\estudos"], ["fotos", "D:\estudos\fotos"]] */
 export function crumbsOf(path: string): [string, string][] {
+  if (isVfs(path)) return vfsCrumbs(path);
   const parts = path.replace(/\\+$/, "").split("\\").filter(Boolean);
   // rede: "\\pc\fotos" é a raiz, como "D:"
   if (path.startsWith("\\\\") && parts.length >= 2) parts.splice(0, 2, `\\\\${parts[0]}\\${parts[1]}`);

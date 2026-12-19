@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { deviceDrive, vfsDevices } from "./api/vfs";
 import { type Drive, defaultExplorerState, knownFolders, listDrives, openPath, setDefaultExplorer, startupFolder } from "./api/system";
 import { listen } from "@tauri-apps/api/event";
 import { TitleBar } from "./TitleBar";
@@ -60,7 +61,10 @@ export default function App() {
   useEffect(() => save("recent", recent), [recent]);
 
   // discos: ao abrir, a cada 20 s e quando a janela volta ao foco (pendrive novo aparece logo)
-  const refreshDrives = useCallback(() => { listDrives().then(setDrives).catch(() => {}); }, []);
+  // celulares/câmeras (MTP) entram na mesma lista: sumir da lista dá o aviso de "desconectado" igual ao pendrive
+  const refreshDrives = useCallback(() => {
+    Promise.all([listDrives(), vfsDevices().catch(() => [])]).then(([d, v]) => setDrives([...d, ...v.map(deviceDrive)])).catch(() => {});
+  }, []);
   useEffect(() => {
     refreshDrives();
     const t = setInterval(refreshDrives, 20_000);

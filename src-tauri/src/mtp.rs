@@ -15,7 +15,7 @@ use windows::{
 fn err(e: windows::core::Error) -> String {
     let c = e.code().0 as u32;
     match c {
-        0x80270005 | 0x800710D9 | 0x80070490 => "O aparelho foi desconectado.".into(),
+        0x80270005 | 0x800710D9 | 0x80070490 => "A pasta não existe: o aparelho foi desconectado.".into(),
         0x80070005 => "O aparelho recusou o acesso: destrave o celular e escolha “Transferir arquivos” (MTP) na notificação USB.".into(),
         _ => format!("Falha no aparelho: {}", e.message()),
     }
@@ -82,7 +82,7 @@ fn values() -> windows::core::Result<IPortableDeviceValues> {
 
 impl Mtp {
     pub fn open(id: &str) -> Result<Mtp, String> {
-        let pnp = list_pnp().into_iter().find(|(_, n)| enc(n) == id).ok_or("O aparelho foi desconectado.")?.0;
+        let pnp = list_pnp().into_iter().find(|(_, n)| enc(n) == id).ok_or("A pasta não existe: o aparelho foi desconectado.")?.0;
         let go = |access: u32| -> windows::core::Result<Mtp> {
             let dev: IPortableDevice = unsafe { CoCreateInstance(&PortableDeviceFTM, None, CLSCTX_INPROC_SERVER)? };
             let info = values()?;

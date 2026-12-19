@@ -12,10 +12,12 @@ import { History } from "./OpsHistory";
 import { fileInfo } from "../api/preview";
 import { recycleFind, recycleRestore } from "../api/organize";
 import { listDir } from "../api/fs";
+import { confirmText, isVfs, usesVfs, vfsScheme } from "./vfs";
+import { vfsDelete, vfsTransfer } from "../api/vfs";
 import { type Choice, type Conflict, ConflictDialog, findConflicts } from "./Conflict";
 
-const nameOf = (p: string) => p.split("\\").pop() ?? p;
-const dirOf = (p: string) => p.slice(0, p.lastIndexOf("\\")) || p;
+const nameOf = (p: string) => p.split(/[\\/]/).pop() ?? p;
+const dirOf = (p: string) => p.slice(0, Math.max(p.lastIndexOf("\\"), p.lastIndexOf("/"))) || p;
 const plural = (n: number, one: string, many: string) => `${formatCount(n)} ${n === 1 ? one : many}`;
 
 type Strip =
@@ -24,6 +26,7 @@ type Strip =
 
 type Ask =
   | { kind: "trash"; items: Item[] }
+  | { kind: "vdelete"; items: Item[] }
   | { kind: "move"; paths: string[]; dest: string }
   | { kind: "rename"; items: Item[] };
 
@@ -97,9 +100,11 @@ export function useOps(onReveal: (path: string) => void) {
     if (paths.length) {
       setStrip({ state: "running", id, title, total: paths.length });
       try {
-        const t = await transfer(id, paths, dest, mode);
+        // aparelho/servidor: sempre cópia (apagar do outro lado é de vez); a cópia para dentro deles não tem Ctrl+Z (não há Lixeira lá)
+        const v = usesVfs(paths, dest);
+        const t = v ? await vfsTransfer(id, paths, dest) : await transfer(id, paths, dest, mode);
         s.done.push(...t.done); s.errors.push(...t.errors); s.cancelled = t.cancelled;
-        if (t.done.length) undos.push(mode === "copy" ? { kind: "copy", made: t.done.map((d) => d.to) } : { kind: "move", pairs: t.done });
+        if (t.done.length && !isVfs(dest)) undos.push(mode === "copy" || v ? { kind: "copy", made: t.done.map((d) => d.to) } : { kind: "move", pairs: t.done });
       } catch (e) {
         s.errors.push({ path: paths[0], message: errText(e) });
       }
@@ -162,6 +167,14 @@ export function useOps(onReveal: (path: string) => void) {
         s, n ? { kind: "trash", paths: s.done.map((d) => d.from) } : undefined);
       return s.done.map((d) => d.from);
     } catch (e) { finish("Não foi para a Lixeira", { done: [], errors: [{ path: paths[0], message: errText(e) }], cancelled: false }, undefined); return []; }
+  };
+
+  const doVDelete = async (items: Item[]) => {
+    try {
+      const s = await vfsDelete(items.map((i) => i.path));
+      const n = s.done.length;
+      finish(`${plural(n, "item apagado", "itens apagados")} de vez${s.errors.length ? ` · ${plural(s.errors.length, "falhou", "falharam")}` : ""}`, s, undefined, "Não há Lixeira lá: sem Ctrl+Z.");
+    } catch (e) { finish("Não foi apagado", { done: [], errors: [{ path: items[0].path, message: errText(e) }], cancelled: false }, undefined); }
   };
 
   const doRename = async (pairs: { path: string; name: string }[]) => {
@@ -242,6 +255,7 @@ export function useOps(onReveal: (path: string) => void) {
     /** um item vai direto (dá para desfazer); vários pedem confirmação */
     trash: (items: Item[]) => {
       if (!items.length || busy) return;
+      if (items.some((i) => isVfs(i.path))) { setAsk({ kind: "vdelete", items }); return; }
       if (items.length === 1) doTrash([items[0].path]); else setAsk({ kind: "trash", items });
     },
     rename: (items: Item[]) => { if (items.length && !busy) setAsk({ kind: "rename", items }); },
@@ -250,7 +264,7 @@ export function useOps(onReveal: (path: string) => void) {
       if (virtualOf(dir)) return;
       try {
         const p = await createFolder(dir);
-        record(`Pasta “${nameOf(p)}” criada`, { kind: "copy", made: [p] });
+        if (!isVfs(p)) record(`Pasta “${nameOf(p)}” criada`, { kind: "copy", made: [p] });
         onReveal(p);
         setAsk({ kind: "rename", items: [{ name: nameOf(p), path: p, kind: "folder", modified: "", mtime: 0, size: 0, isDir: true, ext: "" }] });
       } catch (e) { setStrip({ state: "done", title: "Não deu para criar a pasta", errors: [{ path: "", message: errText(e) }] }); }
@@ -283,6 +297,10 @@ export function useOps(onReveal: (path: string) => void) {
             <Confirm title={`Mandar ${formatCount(ask.items.length)} itens para a Lixeira?`}
               body={`${ask.items.slice(0, 3).map((i) => i.name).join(", ")}${ask.items.length > 3 ? ` e mais ${formatCount(ask.items.length - 3)}` : ""}. Dá para desfazer com Ctrl+Z ou pela Lixeira do Windows.`}
               action="Mandar para a Lixeira" onCancel={() => setAsk(null)} onOk={() => { setAsk(null); doTrash(ask.items.map((i) => i.path)); }} />
+          )}
+          {ask?.kind === "vdelete" && (
+            <Confirm title={`Apagar de vez ${plural(ask.items.length, "item", "itens")}?`} body={confirmText(ask.items.map((i) => i.name), vfsScheme(ask.items[0].path)!)}
+              action="Apagar de vez" onCancel={() => setAsk(null)} onOk={() => { setAsk(null); doVDelete(ask.items); }} />
           )}
           {ask?.kind === "move" && (
             <Confirm title={`Mover ${formatCount(ask.paths.length)} itens para ${nameOf(ask.dest)}?`}

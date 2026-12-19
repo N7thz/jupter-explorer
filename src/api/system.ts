@@ -1,11 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
+import { local } from "./vfs";
 
 export type Drive = {
   /** "C:\\" */
   root: string;
   /** nome do volume ou "" */
   label: string;
-  kind: "fixed" | "removable" | "network" | "cdrom" | "other";
+  kind: "fixed" | "removable" | "network" | "cdrom" | "other" | "mtp" | "sftp";
   /** bytes; 0 se indisponível */
   total: number;
   /** bytes; 0 se indisponível */
@@ -27,7 +28,7 @@ export const watchDir = (path: string, slot?: string) => invoke<void>("watch_dir
 export const unwatchDir = (slot?: string) => invoke<void>("unwatch_dir", { slot });
 
 /** Abre um arquivo com o programa padrão do Windows. Em erro, rejeita com string em pt-BR. */
-export const openPath = (path: string) => invoke<void>("open_path", { path });
+export const openPath = async (path: string) => invoke<void>("open_path", { path: await local(path) });
 
 /** Pasta pessoal do usuário e subpastas conhecidas. */
 export const knownFolders = () =>

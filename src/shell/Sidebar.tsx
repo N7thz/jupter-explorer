@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { ChevronRight, Cloud, Disc, Download, HardDrive, Home, Network, Search, Settings, Trash2, Usb, X } from "lucide-react";
+import { ChevronRight, Cloud, Disc, Download, HardDrive, Home, Network, Search, Server, Settings, Smartphone, Trash2, Usb, X } from "lucide-react";
 import { listDir } from "../api/fs";
 import { type Drive, openPath, runCustom } from "../api/system";
 import { kindOf, nameOf } from "./folder";
@@ -33,8 +33,8 @@ type Props = {
 };
 
 const sameDir = (a: string, b: string) => a.replace(/\\+$/, "").toLowerCase() === b.replace(/\\+$/, "").toLowerCase();
-const driveName = (d: Drive) => { const letter = d.root.replace(/\\$/, ""); return d.label ? `${d.label} (${letter})` : letter; };
-const driveIcon = (d: Drive) => { const Icon = d.label === GDRIVE ? Cloud : DRIVE_ICON[d.kind]; return <Icon {...I} />; };
+const driveName = (d: Drive) => { if (d.kind === "mtp" || d.kind === "sftp") return d.label; const letter = d.root.replace(/\\$/, ""); return d.label ? `${d.label} (${letter})` : letter; };
+const driveIcon = (d: Drive) => { const Icon = d.kind === "mtp" ? Smartphone : d.kind === "sftp" ? Server : d.label === GDRIVE ? Cloud : DRIVE_ICON[d.kind]; return <Icon {...I} />; };
 const GDRIVE = "Google Drive";
 // abre o Google Drive para computador (pede login se preciso); sem ele instalado, a página de download
 const connectGDrive = () =>
@@ -93,7 +93,7 @@ export function Sidebar({ current, known, pinned, recent, drives, onGo, onRecent
             {driveIcon(d)}
             <span>{driveName(d)}</span>
             {d.total > 0 && <span className={`meter${used >= 90 ? " warn" : ""}`}><i style={{ width: `${used}%` }} /></span>}
-            <small>{d.total > 0 ? `${formatSize(d.free)} livres de ${formatSize(d.total)}` : "Sem mídia"}</small>
+            <small>{d.total > 0 ? `${formatSize(d.free)} livres de ${formatSize(d.total)}` : d.kind === "mtp" ? "Celular/câmera" : d.kind === "sftp" ? "Servidor SFTP" : "Sem mídia"}</small>
           </button>
         );
       })}
