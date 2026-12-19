@@ -12,6 +12,7 @@ mod props;
 mod quick;
 mod recycle;
 mod search;
+mod shellmenu;
 mod shellopt;
 mod space;
 mod tagid;
@@ -88,6 +89,9 @@ pub fn run() {
             preview::thumbnail,
             preview::office_pdf,
             preview::open_with,
+            shellmenu::shell_menu,
+            shellmenu::open_handlers,
+            shellmenu::open_with_handler,
             preview::allow_asset,
             quick::rotate_images,
             quick::merge_pdfs,

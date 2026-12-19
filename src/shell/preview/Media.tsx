@@ -1,12 +1,13 @@
-import { AppWindow, FileText } from "lucide-react";
+import { FileText } from "lucide-react";
 import { lazy, type ReactNode, Suspense, useEffect, useState } from "react";
-import { assetUrl, HEAD_MAX, listArchive, officePdf, openWith, readHead, readSheet } from "../../api/preview";
+import { assetUrl, HEAD_MAX, listArchive, officePdf, readHead, readSheet } from "../../api/preview";
 import type { Item } from "../folder";
 import { formatCount, formatSize } from "../format";
 import { KindIcon } from "../icons";
 import { decodeText, hexDump, parseCsv } from "./parse";
 import { Scroll } from "../Scroll";
 import { Thumb } from "./Thumb";
+import { OpenWithButton } from "../OpenWithMenu";
 
 export type MediaMeta = { dims?: string; duration?: number };
 type Props = { item: Item; onMeta: (m: MediaMeta) => void };
@@ -114,7 +115,7 @@ export function OpenWith({ path }: { path: string }) {
   const [failure, setFailure] = useState("");
   return (
     <>
-      <button className="btn" onClick={() => openWith(path).catch((e) => setFailure(String(e)))}><AppWindow size={16} strokeWidth={1.5} aria-hidden />Abrir com…</button>
+      <OpenWithButton path={path} onFail={setFailure} />
       {failure && <span role="alert">{failure}</span>}
     </>
   );
@@ -267,6 +268,7 @@ export function Media({ item, onMeta }: Props) {
     case "sheet": return <Spreadsheet item={item} />;
     case "archive": return <Compressed item={item} />;
     case "model": return <Model3d item={item} onMeta={onMeta} />;
-    default: return <Hex item={item} />;
+    // tipos sem prévia própria (PSD, CAD…): miniatura do Windows, se houver
+    default: return <Thumb path={item.path} mtime={item.mtime} size={512} className="pv-fit" fallback={<Hex item={item} />} />;
   }
 }

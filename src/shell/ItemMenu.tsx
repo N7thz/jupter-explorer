@@ -1,9 +1,11 @@
-import { AppWindow, ChartPie, Files, ChevronRight, ClipboardPaste, Copy, CopyPlus, Eye, EyeOff, FileArchive, FolderPlus, PackageOpen, Pencil, Scissors, Trash2, ExternalLink, FolderOpen, FolderSearch, Info, LayoutGrid, List, Pin, PinOff, PlusSquare, RefreshCw, RotateCw, SquareTerminal } from "lucide-react";
+import { MoreHorizontal, ChartPie, Files, ChevronRight, ClipboardPaste, Copy, CopyPlus, Eye, EyeOff, FileArchive, FolderPlus, PackageOpen, Pencil, Scissors, Trash2, ExternalLink, FolderOpen, FolderSearch, Info, LayoutGrid, List, Pin, PinOff, PlusSquare, RefreshCw, RotateCw, SquareTerminal } from "lucide-react";
 import { MenuContent, MenuItem, MenuItemIcon, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger } from "@ui-sdk/react/menu";
 import { useEffect, useState } from "react";
 import { convertTargets } from "../api/convert";
 import { openTerminal } from "../api/nav";
-import { openWith } from "../api/preview";
+import { shellMenu } from "../api/preview";
+import { OpenWithItems } from "./OpenWithMenu";
+import { sameFolder } from "./shellmenu";
 import { revealInExplorer } from "../api/search";
 import { showProperties } from "../api/system";
 import type { Item } from "./folder";
@@ -116,7 +118,7 @@ export function ItemMenu({ items, folder, all, a }: { items: Item[]; folder: str
         <>
           {one && <Act icon={one.isDir ? <FolderOpen {...I} /> : <ExternalLink {...I} />} label="Abrir" onSelect={() => a.open(one)} />}
           {one?.isDir && <Act icon={<PlusSquare {...I} />} label="Abrir em nova aba" onSelect={() => a.openInNewTab(one.path)} />}
-          {one && !one.isDir && <Act icon={<AppWindow {...I} />} label="Abrir com…" onSelect={() => run(openWith(one.path))} />}
+          {one && !one.isDir && <OpenWithItems path={one.path} onFail={a.fail} />}
           {targets.length > 0 && (
             <MenuSub>
               <MenuSubTrigger className="mi" disabled={a.converting} title={a.converting ? "Espere a conversão atual terminar" : undefined}>
@@ -148,6 +150,7 @@ export function ItemMenu({ items, folder, all, a }: { items: Item[]; folder: str
             ? <Act icon={<PinOff {...I} />} label="Desafixar da lateral" onSelect={() => a.togglePin(one.path)} />
             : <Act icon={<Pin {...I} />} label="Fixar na lateral" onSelect={() => a.togglePin(one.path)} />)}
           {one && <Act icon={<FolderSearch {...I} />} label="Mostrar no Explorer" onSelect={() => run(revealInExplorer(one.path))} />}
+          {sameFolder(items.map((i) => i.path)) && <Act icon={<MoreHorizontal {...I} />} label="Mais opções" onSelect={() => run(shellMenu(items.map((i) => i.path)))} />}
           {one && <Act icon={<Info {...I} />} label="Propriedades" onSelect={() => run(showProperties(one.path))} />}
         </>
       )}

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { AppWindow, Copy, ExternalLink, Pin, PinOff, RefreshCw } from "lucide-react";
+import { Copy, ExternalLink, Pin, PinOff, RefreshCw } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { convertTargets } from "../api/convert";
-import { type FileInfo, fileInfo, openWith } from "../api/preview";
+import { type FileInfo, fileInfo } from "../api/preview";
+import { OpenWithButton } from "./OpenWithMenu";
 import { cancelTransfer, type DirSize, dirSize } from "../api/fileops";
 import type { Kind } from "./data";
 import { crumbsOf, formatDate, type Item } from "./folder";
@@ -134,7 +135,7 @@ function Single({ item, onOpen, pinned, onTogglePin, onConvert, converting, fast
         <div className="pv-kind">{kindText(item)}{item.isDir ? "" : ` · ${formatSize(item.size)}`}</div>
         <div className="pv-acts">
           <Button className="btn" onClick={() => onOpen(item)}><ExternalLink {...I} />Abrir</Button>
-          {!item.isDir && <Button className="btn" onClick={() => openWith(item.path).catch((e) => setFailure(String(e)))}><AppWindow {...I} />Abrir com…</Button>}
+          {!item.isDir && <OpenWithButton path={item.path} onFail={setFailure} />}
           <Button className="btn" onClick={() => navigator.clipboard.writeText(item.path)}><Copy {...I} />Copiar caminho</Button>
           {item.isDir && (
             <Button className="btn" onClick={() => onTogglePin(item.path)}>
