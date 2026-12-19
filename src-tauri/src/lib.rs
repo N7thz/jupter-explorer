@@ -75,6 +75,7 @@ pub fn run() {
             convert::cancel_convert,
             convert::undo_convert,
             search::search,
+            search::content_matches,
             search::index_status,
             search::install_service,
             search::reveal_in_explorer,

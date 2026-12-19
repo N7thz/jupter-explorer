@@ -95,27 +95,85 @@ fn fold(s: &str) -> String {
         .collect()
 }
 
-/// O arquivo é texto (UTF-8 ou UTF-16 com BOM) e contém `needle` (já passado por `fold`).
-// shortcut: só texto puro; PDF, Word e outros binários ficam de fora (precisariam de extrator por formato)
-fn has_text(h: &Hit, needle: &str) -> bool {
-    if h.is_dir || h.size.is_none_or(|s| s > CONTENT_MAX) {
-        return false;
+/// Texto de um XML de Office/OpenDocument: tags viram espaço, fim de parágrafo vira quebra.
+fn xml_text(xml: &str) -> String {
+    let xml = xml.replace("</w:p>", "\n").replace("</a:p>", "\n").replace("</text:p>", "\n");
+    let mut out = String::with_capacity(xml.len() / 2);
+    let mut tag = false;
+    for c in xml.chars() {
+        match c {
+            '<' => tag = true,
+            '>' => tag = false,
+            c if !tag => out.push(c),
+            _ => {}
+        }
     }
-    let Ok(b) = std::fs::read(&h.path) else { return false };
-    let text = if let Some(u) = b.strip_prefix(&[0xFF, 0xFE]) {
-        String::from_utf16_lossy(&u.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>())
-    } else if b[..b.len().min(8192)].contains(&0) {
-        return false; // binário
-    } else {
-        String::from_utf8_lossy(&b).into_owned()
-    };
-    fold(&text).contains(needle)
+    out.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
 }
 
-/// Lê os candidatos em paralelo; None se outra busca começou no meio.
-fn with_text(hits: Vec<Hit>, needle: &str, ticket: u64) -> Option<Vec<Hit>> {
+/// Junta os XMLs do zip cujo nome casa com `want` (Word: o documento; PowerPoint: os slides).
+fn zip_text(b: &[u8], want: impl Fn(&str) -> bool) -> Option<String> {
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(b)).ok()?;
+    let mut names: Vec<String> = z.file_names().filter_map(|n| n.ok()).filter(|n| want(n)).map(|n| n.into_owned()).collect();
+    names.sort_by_key(|n| (n.len(), n.clone())); // slide2 antes de slide10
+    let mut out = String::new();
+    for n in names {
+        let mut xml = String::new();
+        std::io::Read::read_to_string(&mut z.by_name(&n).ok()?, &mut xml).ok()?;
+        out.push_str(&xml_text(&xml));
+        out.push('\n');
+    }
+    Some(out)
+}
+
+/// Texto do arquivo: texto puro (UTF-8 ou UTF-16 com BOM), PDF, Word, PowerPoint e OpenDocument.
+fn text_of(h: &Hit) -> Option<String> {
+    if h.is_dir || h.size.is_none_or(|s| s > CONTENT_MAX) {
+        return None;
+    }
+    let b = std::fs::read(&h.path).ok()?;
+    let ext = h.name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    match ext.as_str() {
+        "docx" | "docm" => zip_text(&b, |n| n == "word/document.xml"),
+        "pptx" => zip_text(&b, |n| n.starts_with("ppt/slides/slide") && n.ends_with(".xml")),
+        "odt" | "odp" | "ods" => zip_text(&b, |n| n == "content.xml"),
+        // lopdf pode entrar em pânico com PDF quebrado: vira "sem texto"
+        "pdf" => std::panic::catch_unwind(|| {
+            let d = lopdf::Document::load_mem(&b).ok()?;
+            let pages: Vec<u32> = d.get_pages().keys().copied().collect();
+            d.extract_text(&pages).ok()
+        })
+        .ok()
+        .flatten(),
+        _ => {
+            if let Some(u) = b.strip_prefix(&[0xFF, 0xFE]) {
+                Some(String::from_utf16_lossy(&u.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>()))
+            } else if b[..b.len().min(8192)].contains(&0) {
+                None // binário
+            } else {
+                Some(String::from_utf8_lossy(&b).into_owned())
+            }
+        }
+    }
+}
+
+/// Trecho de ~40 caracteres de cada lado de onde `needle` (já passado por `fold`) aparece; None se não aparece.
+fn snippet(text: &str, needle: &str) -> Option<String> {
+    let orig: Vec<char> = text.chars().collect();
+    let folded: Vec<char> = fold(text).chars().collect();
+    let n: Vec<char> = needle.chars().collect();
+    let at = folded.windows(n.len().max(1)).position(|w| w == n.as_slice())?;
+    // fold costuma manter a contagem de letras; se não manteve, o trecho sai do texto dobrado
+    let src = if folded.len() == orig.len() { &orig } else { &folded };
+    let (a, z) = (at.saturating_sub(40), (at + n.len() + 40).min(src.len()));
+    let mid: String = src[a..z].iter().collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
+    Some(format!("{}{mid}{}", if a > 0 { "…" } else { "" }, if z < src.len() { "…" } else { "" }))
+}
+
+/// Lê os candidatos em paralelo e devolve os que contêm o texto, com o trecho; None se outra busca começou no meio.
+fn with_text(hits: Vec<Hit>, needle: &str, ticket: u64) -> Option<Vec<(Hit, String)>> {
     let needle = fold(needle.trim());
-    let keep: Vec<AtomicBool> = hits.iter().map(|_| AtomicBool::new(false)).collect();
+    let found: Vec<Mutex<Option<String>>> = hits.iter().map(|_| Mutex::new(None)).collect();
     let next = AtomicUsize::new(0);
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(8);
     std::thread::scope(|s| {
@@ -125,13 +183,33 @@ fn with_text(hits: Vec<Hit>, needle: &str, ticket: u64) -> Option<Vec<Hit>> {
                 if i >= hits.len() || GEN.load(Ordering::Relaxed) != ticket {
                     break;
                 }
-                if has_text(&hits[i], &needle) {
-                    keep[i].store(true, Ordering::Relaxed);
+                if let Some(sn) = text_of(&hits[i]).and_then(|t| snippet(&t, &needle)) {
+                    *found[i].lock().unwrap() = Some(sn);
                 }
             });
         }
     });
-    (GEN.load(Ordering::Relaxed) == ticket).then(|| hits.into_iter().zip(keep).filter(|(_, k)| k.load(Ordering::Relaxed)).map(|(h, _)| h).collect())
+    (GEN.load(Ordering::Relaxed) == ticket)
+        .then(|| hits.into_iter().zip(found).filter_map(|(h, f)| f.into_inner().unwrap().map(|s| (h, s))).collect())
+}
+
+/// Dos caminhos dados (itens de etiqueta), os que contêm o texto, com o trecho.
+#[tauri::command]
+pub async fn content_matches(paths: Vec<String>, needle: String) -> Result<std::collections::HashMap<String, String>, String> {
+    let ticket = GEN.fetch_add(1, Ordering::Relaxed) + 1;
+    tauri::async_runtime::spawn_blocking(move || {
+        let hits = paths
+            .into_iter()
+            .filter_map(|p| {
+                let m = std::fs::metadata(&p).ok()?;
+                let name = p.rsplit(['\\', '/']).next().unwrap_or(&p).to_string();
+                Some(Hit { path: p, name, is_dir: m.is_dir(), size: Some(m.len()), modified: None })
+            })
+            .collect();
+        with_text(hits, &needle, ticket).map(|v| v.into_iter().map(|(h, s)| (h.path, s)).collect()).ok_or_else(|| "Busca substituída por outra.".to_string())
+    })
+    .await
+    .map_err(|e| format!("Falha na busca: {e}"))?
 }
 
 #[derive(Serialize)]
@@ -140,6 +218,9 @@ pub struct SearchResponse {
     result: SearchResult,
     /// há mais nomes que casam do que os examinados pelo filtro
     partial: bool,
+    /// com `conteúdo:`: caminho → trecho onde o texto aparece
+    #[serde(skip_serializing_if = "std::collections::HashMap::is_empty")]
+    snippets: std::collections::HashMap<String, String>,
 }
 
 /// Inicia o acompanhamento: a cada segundo vê o serviço, liga/desliga índices locais e avisa a tela.
@@ -358,16 +439,18 @@ pub async fn search(opts: SearchOpts, state: State<'_, SearchState>) -> Result<S
         });
         r.total = r.total.saturating_sub(before - r.hits.len());
         let mut partial = false;
+        let mut snippets = std::collections::HashMap::new();
         if opts.filtered() {
             partial = r.total > r.hits.len();
             r.hits.retain(|h| opts.keeps(h));
             if let Some(c) = opts.content.as_deref().filter(|c| !c.trim().is_empty()) {
-                r.hits = with_text(std::mem::take(&mut r.hits), c, ticket).ok_or("Busca substituída por outra.")?;
+                let found = with_text(std::mem::take(&mut r.hits), c, ticket).ok_or("Busca substituída por outra.")?;
+                (r.hits, snippets) = found.into_iter().map(|(h, s)| (h.clone(), (h.path, s))).unzip();
             }
             r.total = r.hits.len();
             r.hits.truncate(limit);
         }
-        Ok(SearchResponse { result: r, partial })
+        Ok(SearchResponse { result: r, partial, snippets })
     })
     .await
     .map_err(|e| format!("Falha na busca: {e}"))?
@@ -432,10 +515,27 @@ mod tests {
             hit("d.txt", &utf16),
         ];
         let ticket = GEN.fetch_add(1, Ordering::Relaxed) + 1;
-        let names = |n: &str| with_text(hits.clone(), n, ticket).unwrap().into_iter().map(|h| h.name).collect::<Vec<_>>();
+        let names = |n: &str| with_text(hits.clone(), n, ticket).unwrap().into_iter().map(|(h, _)| h.name).collect::<Vec<_>>();
         assert_eq!(names("ACAO"), ["a.txt"]);
         assert_eq!(names("relatorio anual"), ["d.txt"]);
+        assert_eq!(with_text(hits.clone(), "senha", ticket).unwrap()[0].1, "a senha é Ação");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn le_texto_de_docx_e_trecho() {
+        use std::io::Write;
+        let p = std::env::temp_dir().join(format!("jupter-docx-{}.docx", std::process::id()));
+        let mut z = zip::ZipWriter::new(std::fs::File::create(&p).unwrap());
+        z.start_file("word/document.xml", zip::write::SimpleFileOptions::default()).unwrap();
+        z.write_all("<w:document><w:p><w:r><w:t>Contrato &amp; anexo</w:t></w:r></w:p><w:p><w:t>Cláusula 3</w:t></w:p></w:document>".as_bytes()).unwrap();
+        z.finish().unwrap();
+        let h = Hit { path: p.to_string_lossy().into(), name: "c.docx".into(), is_dir: false, size: Some(10), modified: None };
+        let t = text_of(&h).unwrap();
+        assert_eq!(snippet(&t, "clausula").as_deref(), Some("Contrato & anexo Cláusula 3"));
+        assert_eq!(snippet(&t, "nada"), None);
+        assert!(snippet(&"x".repeat(100), "xx").unwrap().ends_with('…'));
+        std::fs::remove_file(&p).unwrap();
     }
 
     #[test]
