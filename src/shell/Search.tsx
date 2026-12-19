@@ -7,7 +7,7 @@ import { Command, CommandInput, CommandItem, CommandList } from "@ui-sdk/react/c
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
 import { Bookmark, ChevronRight, CornerDownLeft, Search as SearchIcon, X, Zap } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { type Hit, type IndexStatus, indexStatus, installService, revealInExplorer, search, type SearchResult } from "../api/search";
+import { contentMatches, type Hit, type IndexStatus, indexStatus, installService, revealInExplorer, search, type SearchResult } from "../api/search";
 import { listen } from "@tauri-apps/api/event";
 import { extOf, formatCount, formatSize } from "./format";
 import { kindOf, parentOf } from "./folder";
@@ -52,7 +52,7 @@ export function Search({ open, onOpenChange, recent, onOpen, onReveal, commands 
   const [disk, setDisk] = useState("");
   const [res, setRes] = useState<SearchResult | null>(null);
   /** itens das etiquetas já com tamanho e data lidos do disco */
-  const [tagRes, setTagRes] = useState<{ key: string; hits: Hit[] } | null>(null);
+  const [tagRes, setTagRes] = useState<{ key: string; hits: Hit[]; snippets?: Record<string, string> } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   /** busca por conteúdo em curso (lê arquivos, leva segundos) */
   const [reading, setReading] = useState(false);
@@ -100,11 +100,18 @@ export function Search({ open, onOpenChange, recent, onOpen, onReveal, commands 
   const type = exts.length ? -1 : filter;
   // com etiqueta:, os itens vêm das etiquetas e não do índice; tamanho e data são lidos do disco para os filtros
   const tagged = tagHits(tagState, parsed, typesOf(parsed, filter));
-  const tagKey = tagged && JSON.stringify([tagged.map((h) => h.path), parsed.minSize, parsed.maxSize, parsed.modifiedAfter]);
+  const tagKey = tagged && JSON.stringify([tagged.map((h) => h.path), parsed.minSize, parsed.maxSize, parsed.modifiedAfter, parsed.content]);
   useEffect(() => {
     if (!open || !tagged) return;
     let alive = true;
-    withMeta(tagged, parsed).then((hits) => { if (alive) setTagRes({ key: tagKey!, hits }); });
+    withMeta(tagged, parsed).then(async (hits) => {
+      if (!parsed.content) { if (alive) setTagRes({ key: tagKey!, hits }); return; }
+      setReading(true);
+      const snippets = await contentMatches(hits.map((h) => h.path), parsed.content).catch(() => null);
+      if (!alive || !snippets) return; // outra busca tomou o lugar
+      setReading(false);
+      setTagRes({ key: tagKey!, hits: hits.filter((h) => h.path in snippets), snippets });
+    });
     return () => { alive = false; };
   }, [tagKey, open]);
   const opts = JSON.stringify(tagged ? null : optsOf(parsed, filter, disk, 200));
@@ -125,11 +132,13 @@ export function Search({ open, onOpenChange, recent, onOpen, onReveal, commands 
     return () => clearTimeout(t);
   }, [opts, open, status?.drives.reduce((n, d) => n + d.entries, 0)]);
 
-  const tagFiltered = parsed.minSize != null || parsed.maxSize != null || parsed.modifiedAfter != null;
+  const tagFiltered = parsed.minSize != null || parsed.maxSize != null || parsed.modifiedAfter != null || !!parsed.content;
   // enquanto lê do disco: sem filtro de tamanho/data mostra já a lista das etiquetas
   const tagList = tagged && (tagRes?.key === tagKey ? tagRes.hits : tagFiltered ? [] : tagged);
   const hits: Hit[] = cmd != null ? [] : tagList || (q ? res?.hits ?? [] : recent.map(asHit));
   const byPath = new Map(hits.map((h) => [h.path, h]));
+  const snippets = (tagged ? tagRes?.snippets : res?.snippets) ?? {};
+  const contentTerms = norm(parsed.content ?? "").split(/\s+/).filter(Boolean);
   const found = cmd == null ? [] : commands.filter((c) => cmd.split(/\s+/).every((t) => norm(`${c.label} ${c.keywords ?? ""}`).includes(t)));
   const terms = norm(text).split(/\s+/).filter((t) => t && !t.includes("\\"));
   const close = () => onOpenChange(false);
@@ -261,6 +270,7 @@ export function Search({ open, onOpenChange, recent, onOpen, onReveal, commands 
                         <KindIcon kind={kindOf(h.isDir, ext)} />
                         <span className="nm"><Marked name={h.name} terms={terms} /></span>
                         <span className="p">{parentOf(h.path) ?? h.path}</span>
+                        {snippets[h.path] && <span className="sn"><Marked name={snippets[h.path]} terms={contentTerms} /></span>}
                         <span className="w">{h.size != null && !h.isDir ? formatSize(h.size) : ""}</span>
                         <span className="ret kbd" aria-hidden><CornerDownLeft size={12} /></span>
                       </CommandItem>

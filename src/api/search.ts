@@ -18,6 +18,8 @@ export type SearchResult = {
   ms: number;
   /** com filtro de tamanho/data: nem todos os nomes que casam foram examinados */
   partial: boolean;
+  /** com `content`: caminho → trecho onde o texto aparece */
+  snippets?: Record<string, string>;
 };
 
 export type SearchOpts = {
@@ -34,12 +36,15 @@ export type SearchOpts = {
   maxSize?: number;
   /** ms desde epoch */
   modifiedAfter?: number;
-  /** texto dentro do arquivo (só arquivos de texto até 16 MB, entre os 5.000 primeiros nomes que casam) */
+  /** texto dentro do arquivo (texto puro, PDF, Word, PowerPoint e OpenDocument até 16 MB, entre os 5.000 primeiros nomes que casam) */
   content?: string;
 };
 
 /** Sem diferenciar maiúsculas nem acentos. Em erro, rejeita com string pt-BR. */
 export const search = (opts: SearchOpts) => invoke<SearchResult>("search", { opts });
+
+/** Dos caminhos dados, os que contêm o texto: caminho → trecho. Rejeita se outra busca começou no meio. */
+export const contentMatches = (paths: string[], needle: string) => invoke<Record<string, string>>("content_matches", { paths, needle });
 
 export type DriveIndex = {
   root: string;
