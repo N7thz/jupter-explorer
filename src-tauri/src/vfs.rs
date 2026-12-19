@@ -67,7 +67,7 @@ pub trait Backend {
 fn backend(v: &Vp) -> Result<Box<dyn Backend>, String> {
     match v.scheme {
         Scheme::Mtp => Ok(Box::new(crate::mtp::Mtp::open(&v.id)?)),
-        Scheme::Sftp => Err("SFTP ainda não está disponível.".into()),
+        Scheme::Sftp => Ok(Box::new(crate::sftp::Sftp::open(&v.id)?)),
     }
 }
 

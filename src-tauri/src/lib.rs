@@ -14,6 +14,7 @@ mod recycle;
 mod search;
 mod shellmenu;
 mod shellopt;
+mod sftp;
 mod space;
 mod tagid;
 mod vfs;
@@ -114,7 +115,10 @@ pub fn run() {
             vfs::vfs_transfer,
             vfs::vfs_mkdir,
             vfs::vfs_rename,
-            vfs::vfs_delete
+            vfs::vfs_delete,
+            sftp::sftp_connect,
+            sftp::sftp_register,
+            sftp::sftp_forget
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
