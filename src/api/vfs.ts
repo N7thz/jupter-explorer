@@ -25,3 +25,11 @@ export function local(path: string): Promise<string> {
   if (!p) { p = invoke<string>("vfs_download", { path }); p.catch(() => cache.delete(path)); cache.set(path, p); }
   return p;
 }
+
+/** Testa o login e guarda a senha (ou frase da chave) no Gerenciador de Credenciais do Windows. Devolve a impressão digital do servidor. */
+export const sftpConnect = (a: { id: string; host: string; port: number; user: string; key?: string; secret?: string; hostKey?: string }) =>
+  invoke<{ hostKey: string }>("sftp_connect", a);
+/** Servidor já guardado: registra no backend (a conexão sai no primeiro uso). */
+export const sftpRegister = (a: { id: string; host: string; port: number; user: string; key?: string; hostKey?: string }) => invoke<void>("sftp_register", a);
+/** Esquece o servidor e apaga a senha do Windows. */
+export const sftpForget = (id: string) => invoke<void>("sftp_forget", { id });

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { deviceDrive, vfsDevices } from "./api/vfs";
+import { deviceDrive, sftpForget, sftpRegister, vfsDevices } from "./api/vfs";
+import { SftpDialog } from "./shell/SftpDialog";
+import type { Server } from "./shell/sftp";
 import { type Drive, defaultExplorerState, knownFolders, listDrives, openPath, setDefaultExplorer, startupFolder } from "./api/system";
 import { listen } from "@tauri-apps/api/event";
 import { TitleBar } from "./TitleBar";
@@ -65,6 +67,11 @@ export default function App() {
   const refreshDrives = useCallback(() => {
     Promise.all([listDrives(), vfsDevices().catch(() => [])]).then(([d, v]) => setDrives([...d, ...v.map(deviceDrive)])).catch(() => {});
   }, []);
+  // servidores SFTP guardados (sem senha: ela fica no Windows); aparecem em Discos como os aparelhos
+  const [servers, setServers] = useState<Server[]>(() => load<Server[]>("sftp", []));
+  useEffect(() => { save("sftp", servers); servers.forEach(({ name: _n, ...s }) => sftpRegister(s).catch(() => {})); }, [servers]);
+  const [sftpOpen, setSftpOpen] = useState(false);
+  const allDrives = [...drives, ...servers.map((s) => deviceDrive({ id: s.id, name: s.name, kind: "sftp" }))];
   useEffect(() => {
     refreshDrives();
     const t = setInterval(refreshDrives, 20_000);
@@ -73,7 +80,13 @@ export default function App() {
   }, [refreshDrives]);
 
   if (!tabs) return <div className="app" />;
-  return <Explorer {...{ tabs, setTabs, known, pinned: pinned ?? [], setPinned, recent, setRecent, drives, refreshDrives }} />;
+  const forget = (root: string) => { const s = servers.find((x) => root === `sftp://${x.id}/`); if (s) { sftpForget(s.id).catch(() => {}); setServers((l) => l.filter((x) => x !== s)); } };
+  return (
+    <>
+      <Explorer {...{ tabs, setTabs, known, pinned: pinned ?? [], setPinned, recent, setRecent, drives: allDrives, refreshDrives }} onSftp={() => setSftpOpen(true)} onForget={forget} />
+      <SftpDialog open={sftpOpen} onClose={() => setSftpOpen(false)} onAdded={(s) => setServers((l) => [...l.filter((x) => x.id !== s.id), s])} />
+    </>
+  );
 }
 
 type ExplorerProps = {
@@ -85,10 +98,12 @@ type ExplorerProps = {
   recent: string[];
   setRecent: React.Dispatch<React.SetStateAction<string[]>>;
   drives: Drive[];
+  onSftp: () => void;
+  onForget: (root: string) => void;
   refreshDrives: () => void;
 };
 
-function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, drives, refreshDrives }: ExplorerProps) {
+function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, drives, refreshDrives, onSftp, onForget }: ExplorerProps) {
   const tab = T.activeTab(tabs);
   const path = T.pathOf(tab);
   const home = known?.home ?? "C:\\";
@@ -296,7 +311,7 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
 
   return (
     <div className={`app${previewOn ? "" : " nopv"}${dual.cls}`}>
-      <Sidebar current={path} known={known} pinned={pinned} recent={recent} drives={drives}
+      <Sidebar current={path} known={known} pinned={pinned} recent={recent} drives={drives} onSftp={onSftp} onForget={onForget}
         onGo={nav.go}
         onRecycle={() => setRecycle(true)}
         onRecent={reveal}
