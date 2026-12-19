@@ -223,6 +223,12 @@ pub struct SearchResponse {
     snippets: std::collections::HashMap<String, String>,
 }
 
+impl SearchResponse {
+    pub fn hits(&self) -> &[Hit] {
+        &self.result.hits
+    }
+}
+
 /// Inicia o acompanhamento: a cada segundo vê o serviço, liga/desliga índices locais e avisa a tela.
 pub fn start(app: &AppHandle) {
     let app = app.clone();
