@@ -54,6 +54,8 @@ export function Search({ open, onOpenChange, recent, onOpen, onReveal, commands 
   /** itens das etiquetas já com tamanho e data lidos do disco */
   const [tagRes, setTagRes] = useState<{ key: string; hits: Hit[] } | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  /** busca por conteúdo em curso (lê arquivos, leva segundos) */
+  const [reading, setReading] = useState(false);
   const [status, setStatus] = useState<IndexStatus | null>(null);
   const [installing, setInstalling] = useState(false);
   const seq = useRef(0);
@@ -109,12 +111,17 @@ export function Search({ open, onOpenChange, recent, onOpen, onReveal, commands 
   useEffect(() => {
     // resposta de uma busca anterior ainda em curso não vale mais
     const id = ++seq.current;
+    setReading(false);
     if (!open || !text || tagged) { setRes(null); setErr(null); return; }
+    const content = !!parsed.content;
+    if (content) setRes(null);
     const t = setTimeout(() => {
+      setReading(content);
       search(JSON.parse(opts))
         .then((r) => { if (id === seq.current) { setRes(r); setErr(null); } })
-        .catch((e) => { if (id === seq.current) setErr(String(e)); });
-    }, 90);
+        .catch((e) => { if (id === seq.current) setErr(String(e)); })
+        .finally(() => { if (id === seq.current) setReading(false); });
+    }, content ? 400 : 90); // ler arquivos custa: espera parar de digitar
     return () => clearTimeout(t);
   }, [opts, open, status?.drives.reduce((n, d) => n + d.entries, 0)]);
 
@@ -183,8 +190,8 @@ export function Search({ open, onOpenChange, recent, onOpen, onReveal, commands 
                 <div role="group" aria-label="Filtros digitados">
                   {chips.map((c) => (
                     <button key={c.index} className={`fchip ${c.bad ? "bad" : "on"}`} aria-label={`Remover filtro ${c.label}`}
-                      title={c.bad ? "Filtro não reconhecido. Use >100mb, <1kb, ext:pdf,jpg, modificado:hoje, semana, mês ou etiqueta:vermelho" : "Remover filtro"}
-                      onClick={() => { setQuery(removeToken(q, c.index)); document.getElementById("search-q")?.focus(); }}>
+                      title={c.bad ? "Filtro não reconhecido. Use >100mb, <1kb, ext:pdf,jpg, modificado:hoje, semana, mês, etiqueta:vermelho ou conteúdo:texto" : "Remover filtro"}
+                      onClick={() => { setQuery(removeToken(q, c.index, c.span)); document.getElementById("search-q")?.focus(); }}>
                       {c.label}<X size={11} aria-hidden />
                     </button>
                   ))}
@@ -228,7 +235,7 @@ export function Search({ open, onOpenChange, recent, onOpen, onReveal, commands 
             ) : err ? (
               <div className="empty danger"><h3>A busca falhou</h3><p>{err}</p></div>
             ) : q && !text && !tagged ? (
-              <div className="empty"><p>Os filtros precisam de ao menos parte do nome. Digite junto, como <span className="mono">foto &gt;1mb</span>.</p></div>
+              <div className="empty"><p>Os filtros precisam de ao menos parte do nome ou da pasta. Digite junto, como <span className="mono">foto &gt;1mb</span> ou <span className="mono">d:\projetos\ conteúdo:senha</span>.</p></div>
             ) : tagged && !hits.length ? (
               <div className="empty"><h3>Nenhum item com essa etiqueta</h3><p>Marque arquivos e pastas pelo clique direito, em Etiquetas.</p></div>
             ) : q && res && !hits.length ? (
@@ -240,10 +247,11 @@ export function Search({ open, onOpenChange, recent, onOpen, onReveal, commands 
               </div>
             ) : !q && !hits.length ? (
               <div className="empty"><p>Digite parte do nome. Vários termos: todos precisam aparecer. Use <span className="mono">\</span> para casar com a pasta.</p>
-                <p>Filtros: <span className="mono">&gt;100mb &lt;1kb ext:jpg,png modificado:semana etiqueta:vermelho</span></p></div>
+                <p>Filtros: <span className="mono">&gt;100mb &lt;1kb ext:jpg,png modificado:semana etiqueta:vermelho</span></p>
+                <p>Texto dentro dos arquivos: <span className="mono">conteúdo:</span> no fim, com parte do nome ou da pasta, como <span className="mono">d:\notas\ conteúdo:senha do wifi</span>.</p></div>
             ) : (
               <>
-                <div className="grp">{q ? "Arquivos e pastas" : "Recentes"}</div>
+                <div className="grp">{reading ? "Procurando dentro dos arquivos…" : q ? "Arquivos e pastas" : "Recentes"}</div>
                 <CommandList className="hits">
                   <span ref={hl} className="hl" aria-hidden />
                   {hits.map((h) => {

@@ -44,3 +44,12 @@ test("etiqueta: vira filtro e não entra no texto", () => {
   expect(q.chips[0].label).toBe("etiqueta Família");
   expect(parseQuery("etiqueta:").chips[0].bad).toBe(true);
 });
+
+test("conteúdo: pega o resto do texto", () => {
+  const q = parseQuery("d:\\proj\\ ext:ts conteúdo:use State");
+  expect(q.text).toBe("d:\\proj\\");
+  expect(q.content).toBe("use State");
+  expect(q.chips[q.chips.length - 1]).toEqual({ index: 2, label: "contém “use State”", bad: false, span: 2 });
+  expect(removeToken("d:\\proj\\ ext:ts conteudo:use State", 2, 2)).toBe("d:\\proj\\ ext:ts");
+  expect(parseQuery("foto conteudo:").chips[0].bad).toBe(true);
+});

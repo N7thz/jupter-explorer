@@ -34,6 +34,8 @@ export type SearchOpts = {
   maxSize?: number;
   /** ms desde epoch */
   modifiedAfter?: number;
+  /** texto dentro do arquivo (só arquivos de texto até 16 MB, entre os 5.000 primeiros nomes que casam) */
+  content?: string;
 };
 
 /** Sem diferenciar maiúsculas nem acentos. Em erro, rejeita com string pt-BR. */

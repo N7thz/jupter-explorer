@@ -1,5 +1,6 @@
-/** Filtros digitados junto do texto da busca: `>100mb`, `<=2gb`, `ext:jpg,png`, `modificado:hoje`, `etiqueta:vermelho`. */
-export type Chip = { index: number; label: string; bad?: boolean };
+/** Filtros digitados junto do texto da busca: `>100mb`, `<=2gb`, `ext:jpg,png`, `modificado:hoje`, `etiqueta:vermelho`, `conteúdo:texto`. */
+/** span: quantos termos o filtro ocupa (conteúdo: vai até o fim) */
+export type Chip = { index: number; label: string; bad?: boolean; span?: number };
 
 export type Query = {
   /** o que sobra para a busca por nome/caminho */
@@ -13,6 +14,8 @@ export type Query = {
   modifiedAfter?: number;
   /** nomes de etiqueta como digitados (sem acento, minúsculos); quem busca resolve a cor */
   tags: string[];
+  /** `conteúdo:` pega o resto do texto: o que o arquivo precisa conter */
+  content?: string;
 };
 
 const UNITS: Record<string, number> = { b: 1, kb: 1024, mb: 1024 ** 2, gb: 1024 ** 3, tb: 1024 ** 4 };
@@ -30,12 +33,21 @@ export const commandText = (q: string): string | null => {
   return t.startsWith(">") && !/^>=?\d/.test(t) ? norm(t.slice(1).trim()) : null;
 };
 
-export const removeToken = (q: string, index: number) => q.trim().split(/\s+/).filter((_, i) => i !== index).join(" ");
+export const removeToken = (q: string, index: number, span = 1) => q.trim().split(/\s+/).filter((_, i) => i < index || i >= index + span).join(" ");
 
 export function parseQuery(q: string, now = new Date()): Query {
   const out: Query = { text: "", chips: [], exts: [], tags: [] };
   const text: string[] = [];
-  q.trim().split(/\s+/).forEach((token, index) => {
+  const tokens = q.trim().split(/\s+/);
+  let contentChip: Chip | undefined;
+  const at = tokens.findIndex((t) => /^conte(u|ú)do:/i.test(t));
+  if (at >= 0) {
+    const content = [tokens[at].replace(/^[^:]*:/, ""), ...tokens.slice(at + 1)].join(" ").trim();
+    out.content = content || undefined;
+    contentChip = { index: at, label: content ? `contém “${content}”` : tokens[at], bad: !content, span: tokens.length - at };
+    tokens.length = at;
+  }
+  tokens.forEach((token, index) => {
     const t = norm(token);
     const chip = (label: string, bad?: boolean) => {
       out.chips.push({ index, label, bad });
@@ -67,6 +79,7 @@ export function parseQuery(q: string, now = new Date()): Query {
       chip(`etiqueta ${token.slice("etiqueta:".length)}`);
     } else if (token) text.push(token);
   });
+  if (contentChip) out.chips.push(contentChip); // por último, como foi digitado
   out.text = text.join(" ");
   return out;
 }

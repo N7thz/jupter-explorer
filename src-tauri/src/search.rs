@@ -4,7 +4,7 @@
 use jupter_index::{DriveState, Hit, Index, LIMIT, Request, SearchResult, current_user_sid, merge, search as find, service};
 use serde::{Deserialize, Serialize};
 use notify::{RecursiveMode, Watcher};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock, mpsc};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -54,6 +54,8 @@ pub struct SearchOpts {
     max_size: Option<u64>,
     /// ms desde epoch
     modified_after: Option<i64>,
+    /// texto que o arquivo precisa conter (sem diferenciar maiúsculas nem acentos)
+    content: Option<String>,
 }
 
 /// Quantos nomes são examinados quando há filtro de tamanho ou data.
@@ -61,7 +63,7 @@ const CANDIDATES: usize = 5000;
 
 impl SearchOpts {
     fn filtered(&self) -> bool {
-        self.min_size.is_some() || self.max_size.is_some() || self.modified_after.is_some()
+        self.min_size.is_some() || self.max_size.is_some() || self.modified_after.is_some() || self.content.is_some()
     }
 
     /// Item sem o metadado pedido (pasta não tem tamanho) fica de fora.
@@ -70,6 +72,66 @@ impl SearchOpts {
             && self.max_size.is_none_or(|max| h.size.is_some_and(|s| s <= max))
             && self.modified_after.is_none_or(|t| h.modified.is_some_and(|m| m >= t))
     }
+}
+
+/// Cada busca ganha um número; a leitura de conteúdo de uma busca anterior para quando chega outra.
+static GEN: AtomicU64 = AtomicU64::new(0);
+/// Arquivo maior que isto não é lido na busca por conteúdo.
+const CONTENT_MAX: u64 = 16 << 20;
+
+/// Minúsculas e sem acento, como a busca por nome.
+fn fold(s: &str) -> String {
+    s.chars()
+        .flat_map(char::to_lowercase)
+        .map(|c| match c {
+            'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'í' | 'ì' | 'î' | 'ï' => 'i',
+            'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
+            'ú' | 'ù' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            c => c,
+        })
+        .collect()
+}
+
+/// O arquivo é texto (UTF-8 ou UTF-16 com BOM) e contém `needle` (já passado por `fold`).
+// shortcut: só texto puro; PDF, Word e outros binários ficam de fora (precisariam de extrator por formato)
+fn has_text(h: &Hit, needle: &str) -> bool {
+    if h.is_dir || h.size.is_none_or(|s| s > CONTENT_MAX) {
+        return false;
+    }
+    let Ok(b) = std::fs::read(&h.path) else { return false };
+    let text = if let Some(u) = b.strip_prefix(&[0xFF, 0xFE]) {
+        String::from_utf16_lossy(&u.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>())
+    } else if b[..b.len().min(8192)].contains(&0) {
+        return false; // binário
+    } else {
+        String::from_utf8_lossy(&b).into_owned()
+    };
+    fold(&text).contains(needle)
+}
+
+/// Lê os candidatos em paralelo; None se outra busca começou no meio.
+fn with_text(hits: Vec<Hit>, needle: &str, ticket: u64) -> Option<Vec<Hit>> {
+    let needle = fold(needle.trim());
+    let keep: Vec<AtomicBool> = hits.iter().map(|_| AtomicBool::new(false)).collect();
+    let next = AtomicUsize::new(0);
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(8);
+    std::thread::scope(|s| {
+        for _ in 0..threads {
+            s.spawn(|| loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                if i >= hits.len() || GEN.load(Ordering::Relaxed) != ticket {
+                    break;
+                }
+                if has_text(&hits[i], &needle) {
+                    keep[i].store(true, Ordering::Relaxed);
+                }
+            });
+        }
+    });
+    (GEN.load(Ordering::Relaxed) == ticket).then(|| hits.into_iter().zip(keep).filter(|(_, k)| k.load(Ordering::Relaxed)).map(|(h, _)| h).collect())
 }
 
 #[derive(Serialize)]
@@ -254,6 +316,7 @@ fn follow(me: &Local, rx: &mpsc::Receiver<notify::Result<notify::Event>>, starte
 
 #[tauri::command]
 pub async fn search(opts: SearchOpts, state: State<'_, SearchState>) -> Result<SearchResponse, String> {
+    let ticket = GEN.fetch_add(1, Ordering::Relaxed) + 1;
     let wanted = |root: &str| opts.drives.is_empty() || opts.drives.iter().any(|d| d.eq_ignore_ascii_case(root));
     let locals: Vec<Arc<Index>> = state
         .local
@@ -298,6 +361,9 @@ pub async fn search(opts: SearchOpts, state: State<'_, SearchState>) -> Result<S
         if opts.filtered() {
             partial = r.total > r.hits.len();
             r.hits.retain(|h| opts.keeps(h));
+            if let Some(c) = opts.content.as_deref().filter(|c| !c.trim().is_empty()) {
+                r.hits = with_text(std::mem::take(&mut r.hits), c, ticket).ok_or("Busca substituída por outra.")?;
+            }
             r.total = r.hits.len();
             r.hits.truncate(limit);
         }
@@ -348,6 +414,29 @@ pub async fn reveal_in_explorer(path: String) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn acha_texto_dentro_do_arquivo() {
+        let dir = std::env::temp_dir().join(format!("jupter-conteudo-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let hit = |name: &str, bytes: &[u8]| {
+            let p = dir.join(name);
+            std::fs::write(&p, bytes).unwrap();
+            Hit { path: p.to_string_lossy().into(), name: name.into(), is_dir: false, size: Some(bytes.len() as u64), modified: None }
+        };
+        let utf16: Vec<u8> = [0xFF, 0xFE].into_iter().chain("Relatório Anual".encode_utf16().flat_map(u16::to_le_bytes)).collect();
+        let hits = vec![
+            hit("a.txt", "a senha é Ação".as_bytes()),
+            hit("b.txt", b"nada aqui"),
+            hit("c.bin", b"acao\0\0binario"),
+            hit("d.txt", &utf16),
+        ];
+        let ticket = GEN.fetch_add(1, Ordering::Relaxed) + 1;
+        let names = |n: &str| with_text(hits.clone(), n, ticket).unwrap().into_iter().map(|h| h.name).collect::<Vec<_>>();
+        assert_eq!(names("ACAO"), ["a.txt"]);
+        assert_eq!(names("relatorio anual"), ["d.txt"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn filtra_por_tamanho_e_data() {

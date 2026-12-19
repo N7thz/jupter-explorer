@@ -25,7 +25,7 @@ const extOfName = (n: string) => (n.includes(".") ? n.split(".").pop()!.toLowerC
 export const typesOf = (q: Query, filter: number) => (q.exts.length ? q.exts : FILTERS[filter]?.exts ?? []);
 
 export const optsOf = (q: Query, filter: number, disk: string, limit: number): SearchOpts =>
-  ({ query: q.text, limit, exts: typesOf(q, filter), drives: disk ? [disk] : [], minSize: q.minSize, maxSize: q.maxSize, modifiedAfter: q.modifiedAfter });
+  ({ query: q.text, limit, exts: typesOf(q, filter), drives: disk ? [disk] : [], minSize: q.minSize, maxSize: q.maxSize, modifiedAfter: q.modifiedAfter, content: q.content });
 
 /** Com `etiqueta:` a busca sai das etiquetas (poucos itens) em vez do índice; null quando não há etiqueta. */
 export function tagHits(s: TagState, q: Query, types: string[]): Hit[] | null {
