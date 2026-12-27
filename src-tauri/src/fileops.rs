@@ -72,9 +72,13 @@ pub fn check_name(name: &str) -> Result<(), String> {
 
 /// `dir\nome`, ou `dir\nome (2).ext`, `(3)`… se já existir.
 pub(crate) fn free_name(dir: &Path, name: &str) -> PathBuf {
-    let first = dir.join(name);
-    if !first.exists() {
-        return first;
+    dir.join(numbered(name, |n| dir.join(n).exists()))
+}
+
+/// `name`, ou "nome (2).ext"… até um que não esteja `taken`.
+pub(crate) fn numbered(name: &str, taken: impl Fn(&str) -> bool) -> String {
+    if !taken(name) {
+        return name.into();
     }
     let p = Path::new(name);
     let (stem, ext) = match (p.file_stem(), p.extension()) {
@@ -82,8 +86,8 @@ pub(crate) fn free_name(dir: &Path, name: &str) -> PathBuf {
         _ => (name.to_string(), String::new()),
     };
     (2..)
-        .map(|i| dir.join(format!("{stem} ({i}){ext}")))
-        .find(|c| !c.exists())
+        .map(|i| format!("{stem} ({i}){ext}"))
+        .find(|c| !taken(c))
         .unwrap()
 }
 
@@ -276,11 +280,14 @@ pub(crate) async fn job<T: Send + 'static>(ops: &OpsState, job: u32, f: impl FnO
 }
 
 const CANCELLED: &str = "Cancelado.";
+/// O front reconhece estes dois textos e pergunta a senha.
+const NEED_PASSWORD: &str = "Senha necessária.";
+const BAD_PASSWORD: &str = "Senha incorreta.";
 
 /// Extrai ZIP, 7z, tar e tar.gz para uma pasta nova ao lado ("fotos.zip" → "fotos", ou "fotos (2)").
 /// Entradas que tentam sair da pasta ("..\", caminho absoluto) são ignoradas. Falhou ou cancelou: a pasta sai.
 #[tauri::command]
-pub async fn extract(app: AppHandle, ops: State<'_, OpsState>, job: u32, path: String) -> Result<String, String> {
+pub async fn extract(app: AppHandle, ops: State<'_, OpsState>, job: u32, path: String, password: Option<String>) -> Result<String, String> {
     self::job(&ops, job, move |stop| {
         let src = PathBuf::from(&path);
         let dir = src.parent().ok_or("Arquivo sem pasta.")?;
@@ -297,7 +304,7 @@ pub async fn extract(app: AppHandle, ops: State<'_, OpsState>, job: u32, path: S
         let tick = |done: usize, total: usize, current: &str| {
             let _ = app.emit("ops-progress", Progress { job, done, total, current: current.to_string() });
         };
-        let r = unpack(&src, &lower, &out, &stop, tick);
+        let r = unpack(&src, &lower, &out, password.as_deref(), &stop, tick);
         if r.is_err() {
             let _ = std::fs::remove_dir_all(&out);
         }
@@ -306,10 +313,10 @@ pub async fn extract(app: AppHandle, ops: State<'_, OpsState>, job: u32, path: S
     .await
 }
 
-fn unpack(src: &Path, lower: &str, out: &Path, stop: &AtomicBool, tick: impl Fn(usize, usize, &str)) -> Result<(), String> {
+fn unpack(src: &Path, lower: &str, out: &Path, password: Option<&str>, stop: &AtomicBool, tick: impl Fn(usize, usize, &str)) -> Result<(), String> {
     use std::io::Read;
     let open = || std::fs::File::open(src).map(std::io::BufReader::new).map_err(|e| io_msg(&e));
-    let broken = |e: &dyn std::fmt::Display| format!("Não deu para extrair: protegido por senha ou corrompido ({e}).");
+    let broken = |e: &dyn std::fmt::Display| format!("Não deu para extrair: arquivo corrompido ({e}).");
     let cancelled = || stop.load(Ordering::Relaxed);
     if lower.ends_with(".zip") {
         let mut zip = zip::ZipArchive::new(open()?).map_err(|e| broken(&e))?;
@@ -318,7 +325,15 @@ fn unpack(src: &Path, lower: &str, out: &Path, stop: &AtomicBool, tick: impl Fn(
             if cancelled() {
                 return Err(CANCELLED.into());
             }
-            let mut f = zip.by_index(i).map_err(|e| broken(&e))?;
+            let locked = zip.by_index_raw(i).map_err(|e| broken(&e))?.encrypted();
+            // senha errada nem sempre é recusada ao abrir: às vezes só aparece como conteúdo inválido
+            let fail = |e: &dyn std::fmt::Display| if locked { BAD_PASSWORD.to_string() } else { broken(e) };
+            let mut f = match (locked, password) {
+                (true, None) => return Err(NEED_PASSWORD.into()),
+                (true, Some(p)) => zip.by_index_decrypt(i, p.as_bytes()),
+                (false, _) => zip.by_index(i),
+            }
+            .map_err(|e| fail(&e))?;
             let Some(rel) = f.enclosed_name() else { continue };
             tick(i, total, &rel.to_string_lossy());
             let to = out.join(rel);
@@ -329,15 +344,21 @@ fn unpack(src: &Path, lower: &str, out: &Path, stop: &AtomicBool, tick: impl Fn(
                     std::fs::create_dir_all(p).map_err(|e| io_msg(&e))?;
                 }
                 let mut w = std::fs::File::create(&to).map_err(|e| io_msg(&e))?;
-                std::io::copy(&mut f, &mut w).map_err(|e| broken(&e))?;
+                std::io::copy(&mut f, &mut w).map_err(|e| if e.raw_os_error().is_some() { io_msg(&e) } else { fail(&e) })?;
             }
         }
         return Ok(());
     }
     if lower.ends_with(".7z") {
-        let total = sevenz_rust2::Archive::open(src).map(|a| a.files.len()).map_err(|e| broken(&e))?;
+        let key = password.map_or_else(sevenz_rust2::Password::empty, Into::into);
+        let fail = |e: sevenz_rust2::Error| match (e, password) {
+            (sevenz_rust2::Error::PasswordRequired | sevenz_rust2::Error::MaybeBadPassword(_), None) => NEED_PASSWORD.into(),
+            (sevenz_rust2::Error::PasswordRequired | sevenz_rust2::Error::MaybeBadPassword(_) | sevenz_rust2::Error::ChecksumVerificationFailed, Some(_)) => BAD_PASSWORD.into(),
+            (e, _) => broken(&e),
+        };
+        let total = sevenz_rust2::Archive::open_with_password(src, &key).map(|a| a.files.len()).map_err(fail)?;
         let mut done = 0;
-        let r = sevenz_rust2::decompress_file_with_extract_fn(src, out, |entry, reader, dest| {
+        let r = sevenz_rust2::decompress_with_extract_fn_and_password(open()?, out, key, |entry, reader, dest| {
             if cancelled() {
                 return Ok(false); // false para a leitura
             }
@@ -349,7 +370,7 @@ fn unpack(src: &Path, lower: &str, out: &Path, stop: &AtomicBool, tick: impl Fn(
             }
             sevenz_rust2::default_entry_extract_fn(entry, reader, dest)
         });
-        return if cancelled() { Err(CANCELLED.into()) } else { r.map_err(|e| broken(&e)) };
+        return if cancelled() { Err(CANCELLED.into()) } else { r.map_err(fail) };
     }
     let reader: Box<dyn Read> = if lower.ends_with(".tar") { Box::new(open()?) } else { Box::new(flate2::read::GzDecoder::new(open()?)) };
     let mut tar = tar::Archive::new(reader);
@@ -524,7 +545,7 @@ mod tests {
         write_zip(&zip, &files, &stop, |_, _| {}).unwrap();
         let out = base.join("saida");
         std::fs::create_dir(&out).unwrap();
-        unpack(&zip, "fotos.zip", &out, &stop, |_, _, _| {}).unwrap();
+        unpack(&zip, "fotos.zip", &out, None, &stop, |_, _, _| {}).unwrap();
         assert_eq!(std::fs::read_to_string(out.join("fotos").join("a.txt")).unwrap(), "oi");
         assert!(out.join("fotos").join("vazia").is_dir());
         // zip com "..": a entrada é ignorada, nada sai da pasta
@@ -533,7 +554,7 @@ mod tests {
         w.start_file("../fora.txt", zip::write::SimpleFileOptions::default()).unwrap();
         std::io::Write::write_all(&mut w, b"x").unwrap();
         w.finish().unwrap();
-        unpack(&evil, "evil.zip", &out, &stop, |_, _, _| {}).unwrap();
+        unpack(&evil, "evil.zip", &out, None, &stop, |_, _, _| {}).unwrap();
         assert!(!base.join("fora.txt").exists());
         std::fs::remove_dir_all(&base).unwrap();
     }
@@ -567,6 +588,34 @@ mod tests {
         assert!(rename_item(f.clone(), "h.txt".into()).is_err());
         let novo = rename_item(f, "F.txt".into()).unwrap();
         assert!(novo.ends_with("F.txt"));
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn extrai_com_senha() {
+        use std::io::Write;
+        let base = std::env::temp_dir().join(format!("jupter-senha-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("src")).unwrap();
+        let text = "conteúdo secreto ".repeat(50);
+        std::fs::write(base.join("src").join("a.txt"), &text).unwrap();
+        let zip = base.join("x.zip");
+        let mut w = zip::ZipWriter::new(std::fs::File::create(&zip).unwrap());
+        w.start_file("a.txt", zip::write::SimpleFileOptions::default().with_aes_encryption(zip::AesMode::Aes256, "certa")).unwrap();
+        w.write_all(text.as_bytes()).unwrap();
+        w.finish().unwrap();
+        let seven = base.join("x.7z");
+        sevenz_rust2::compress_to_path_encrypted(base.join("src"), &seven, "certa".into()).unwrap();
+        for (file, name) in [(&zip, "x.zip"), (&seven, "x.7z")] {
+            let go = |pw: Option<&str>| {
+                let out = free_name(&base, "out");
+                std::fs::create_dir(&out).unwrap();
+                unpack(file, name, &out, pw, &AtomicBool::new(false), |_, _, _| {}).map(|()| std::fs::read_to_string(out.join("a.txt")).unwrap())
+            };
+            assert_eq!(go(None).unwrap_err(), NEED_PASSWORD, "{name}");
+            assert_eq!(go(Some("errada")).unwrap_err(), BAD_PASSWORD, "{name}");
+            assert_eq!(go(Some("certa")).unwrap(), text, "{name}");
+        }
         std::fs::remove_dir_all(&base).unwrap();
     }
 }

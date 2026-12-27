@@ -1,3 +1,4 @@
+import { isVfs } from "./vfs";
 import { useState } from "react";
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
 import { listDir } from "../api/fs";
@@ -11,8 +12,8 @@ export type Choice = "replace" | "skip" | "both" | "merge";
 /** `merge`: as duas são pastas, dá para juntar o conteúdo */
 export type Conflict = { src: string; dst: string; name: string; isDir: boolean; merge: boolean; srcSize: number; srcTime: number | null; dstSize: number; dstTime: number | null };
 
-const nameOf = (p: string) => p.split("\\").pop() ?? p;
-const dirOf = (p: string) => p.slice(0, p.lastIndexOf("\\")) || p;
+const nameOf = (p: string) => p.split(/[\\/]/).pop() ?? p;
+const dirOf = (p: string) => p.slice(0, Math.max(p.lastIndexOf("\\"), p.lastIndexOf("/"))) || p;
 const same = (a: string, b: string) => a.replace(/\\+$/, "").toLowerCase() === b.replace(/\\+$/, "").toLowerCase();
 
 /** Itens que já têm um homônimo em `dest`. Copiar para a própria pasta não conta: vira "nome (2)" como sempre. */
@@ -42,6 +43,8 @@ export function ConflictDialog({ list, dest, onDone }: { list: Conflict[]; dest:
     const next = list.findIndex((x, k) => k > i && !picked.has(x.src));
     if (next < 0) onDone(picked); else { setI(next); setAll(false); }
   };
+  // aparelho e servidor não têm Lixeira: lá nada é substituído
+  const noTrash = isVfs(dest);
   const rest = list.filter((x, k) => k > i && !picked.has(x.src)).length;
   const side = (label: string, size: number, time: number | null, newer: boolean) => (
     <div className="cf-side">
@@ -63,13 +66,13 @@ export function ConflictDialog({ list, dest, onDone }: { list: Conflict[]; dest:
         {rest > 0 && (
           <label className="cf-all"><Check checked={all} onChange={setAll} />Fazer o mesmo nos outros {formatCount(rest)} {rest === 1 ? "conflito" : "conflitos"}</label>
         )}
-        <p className="ask-b cf-hint">{c.merge ? "Mesclar junta o conteúdo das duas pastas; arquivos repetidos perguntam de novo. " : ""}Substituir manda o antigo para a Lixeira; Ctrl+Z traz de volta.</p>
+        <p className="ask-b cf-hint">{c.merge ? "Mesclar junta o conteúdo das duas pastas; arquivos repetidos perguntam de novo. " : ""}{noTrash ? "Aqui não há Lixeira, então o antigo não é substituído. Manter os dois dá outro nome ao que chega." : "Substituir manda o antigo para a Lixeira; Ctrl+Z traz de volta."}</p>
         <div className="ask-a">
           <button className="btn ghost" onClick={() => onDone(null)}>Cancelar</button>
           <button className="btn ghost" onClick={() => pick("skip")}>Pular</button>
-          <button className="btn ghost" onClick={() => pick("both")}>Manter os dois</button>
-          {c.merge && <button className="btn ghost" onClick={() => pick("replace")}>Substituir</button>}
-          <button className="btn primary" data-primary onClick={() => pick(c.merge ? "merge" : "replace")}>{c.merge ? "Mesclar" : "Substituir"}</button>
+          <button className={`btn ${noTrash && !c.merge ? "primary" : "ghost"}`} data-primary={noTrash && !c.merge ? "" : undefined} onClick={() => pick("both")}>Manter os dois</button>
+          {c.merge && !noTrash && <button className="btn ghost" onClick={() => pick("replace")}>Substituir</button>}
+          {(c.merge || !noTrash) && <button className="btn primary" data-primary onClick={() => pick(c.merge ? "merge" : "replace")}>{c.merge ? "Mesclar" : "Substituir"}</button>}
         </div>
       </DialogContent>
     </Dialog>

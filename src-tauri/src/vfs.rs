@@ -113,22 +113,27 @@ fn download_tree(b: &dyn Backend, rel: &[String], to: &Path, stop: &dyn Fn() -> 
     }
 }
 
-fn upload_tree(b: &dyn Backend, dir: &[String], from: &Path, stop: &dyn Fn() -> bool) -> Result<(), String> {
+fn upload_tree(b: &dyn Backend, dir: &[String], name: &str, from: &Path, stop: &dyn Fn() -> bool) -> Result<(), String> {
     if stop() {
         return Err("cancelado".into());
     }
-    let name = from.file_name().ok_or("Nome inválido.")?.to_string_lossy().into_owned();
     if from.is_dir() {
-        b.mkdir(dir, &name)?;
+        b.mkdir(dir, name)?;
         let mut sub = dir.to_vec();
-        sub.push(name);
+        sub.push(name.into());
         for e in std::fs::read_dir(from).map_err(|e| e.to_string())?.flatten() {
-            upload_tree(b, &sub, &e.path(), stop)?;
+            upload_tree(b, &sub, &e.file_name().to_string_lossy(), &e.path(), stop)?;
         }
         Ok(())
     } else {
-        b.upload(dir, &name, from)
+        b.upload(dir, name, from)
     }
+}
+
+/// Nome livre na pasta do aparelho/servidor: lá não há Lixeira, então nada é sobrescrito.
+fn free_remote(b: &dyn Backend, dir: &[String], name: &str) -> Result<String, String> {
+    let have: Vec<String> = b.list(dir)?.into_iter().map(|i| i.name.to_lowercase()).collect();
+    Ok(crate::fileops::numbered(name, |n| have.contains(&n.to_lowercase())))
 }
 
 /// Baixa para a pasta temporária e devolve o caminho local (prévia, abrir).
@@ -179,7 +184,8 @@ pub async fn vfs_transfer(
                 }),
                 (None, Some(d)) => backend(d).and_then(|b| {
                     let name = Path::new(&p).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                    upload_tree(&*b, &d.rel, Path::new(&p), &halt).map(|_| d.child(&name).path())
+                    let name = free_remote(&*b, &d.rel, &name)?;
+                    upload_tree(&*b, &d.rel, &name, Path::new(&p), &halt).map(|_| d.child(&name).path())
                 }),
                 (Some(src), Some(d)) => backend(&src).and_then(|b| {
                     // aparelho/servidor para outro: passa pela pasta temporária
@@ -187,9 +193,12 @@ pub async fn vfs_transfer(
                     let tmp = tmp_dir().join(format!("x{job}-{i}")).join(name);
                     std::fs::create_dir_all(tmp.parent().unwrap()).map_err(|e| e.to_string())?;
                     download_tree(&*b, &src.rel, &tmp, &halt)?;
-                    let r = backend(d).and_then(|b2| upload_tree(&*b2, &d.rel, &tmp, &halt));
+                    let r = backend(d).and_then(|b2| {
+                        let to = free_remote(&*b2, &d.rel, name)?;
+                        upload_tree(&*b2, &d.rel, &to, &tmp, &halt).map(|_| d.child(&to).path())
+                    });
                     let _ = std::fs::remove_dir_all(tmp.parent().unwrap());
-                    r.map(|_| d.child(name).path())
+                    r
                 }),
                 (None, None) => Err("Nada a fazer.".into()),
             };
