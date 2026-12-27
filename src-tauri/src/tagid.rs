@@ -1,8 +1,10 @@
 //! Id do arquivo no NTFS, guardado com a etiqueta: acha o item movido ou renomeado por fora do app, mesmo com o app fechado.
 use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
+use tauri::Emitter;
 use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::Storage::FileSystem::*;
 
@@ -73,22 +75,34 @@ fn path_of(id: &str) -> Option<String> {
     (!p.to_lowercase().contains(r"\$recycle.bin\")).then_some(p)
 }
 
-/// Tempo total procurando nas pastas de rede de uma vez.
-const WALK: Duration = Duration::from_secs(5);
+/// Tempo de cada procura nas pastas de rede, em segundo plano (~600 itens/s: uns 180 mil).
+const WALK: Duration = Duration::from_secs(300);
+/// Item não achado só é procurado de novo depois disto.
+const RETRY: Duration = Duration::from_secs(3600);
+/// Id → quando a procura na rede começou e se já percorreu tudo sem achar.
+static WALKED: Mutex<Option<HashMap<String, (Instant, bool)>>> = Mutex::new(None);
 
-/// Na rede não dá para abrir pelo id: procura a partir da pasta onde o item estava, subindo até a raiz,
+/// Na rede não dá para abrir pelo id: procura a partir da pasta onde cada item (caminho, id) estava, subindo até a raiz,
 /// e confere o id de quem tem o mesmo nome (movido) ou o mesmo tamanho (renomeado).
-/// shortcut: para em `until`; em servidor grande, item levado para longe continua sem achar
-fn walk(old: &str, id: &str, until: Instant) -> Option<String> {
-    let mut it = id.split('|').skip(1);
-    let (serial, index, size) = (it.next()?, it.next()?, it.next()?);
-    let name = Path::new(old).file_name()?;
+/// Devolve `false` se parou em `until` sem olhar tudo.
+fn walk(items: &[(String, String)], until: Instant, mut found: impl FnMut(usize, String)) -> bool {
+    struct Target<'a> { i: usize, name: &'a std::ffi::OsStr, serial: &'a str, index: &'a str, size: &'a str }
+    let mut left: Vec<Target> = items.iter().enumerate().filter_map(|(i, (old, id))| {
+        let mut it = id.split('|').skip(1);
+        Some(Target { i, name: Path::new(old).file_name()?, serial: it.next()?, index: it.next()?, size: it.next()? })
+    }).collect();
+    // primeiro as pastas onde os itens estavam, depois as de cima
+    let mut tops: Vec<(usize, &Path)> = items.iter().flat_map(|(old, _)| Path::new(old).ancestors().enumerate().skip(1)).collect();
+    tops.sort_by_key(|t| t.0);
     let mut seen: HashSet<PathBuf> = HashSet::new();
-    for top in Path::new(old).ancestors().skip(1) {
+    for (_, top) in tops {
         let mut queue = VecDeque::from([top.to_path_buf()]);
         while let Some(dir) = queue.pop_front() {
+            if left.is_empty() {
+                return true;
+            }
             if Instant::now() >= until {
-                return None;
+                return false;
             }
             if !seen.insert(dir.clone()) {
                 continue;
@@ -96,13 +110,14 @@ fn walk(old: &str, id: &str, until: Instant) -> Option<String> {
             let Ok(list) = std::fs::read_dir(&dir) else { continue };
             for e in list.flatten() {
                 let Ok(m) = e.metadata() else { continue }; // já veio na listagem, não vai à rede
-                let same_size = if m.is_dir() { size.is_empty() } else { m.len().to_string() == size };
-                if e.file_name().eq_ignore_ascii_case(name) || same_size {
+                let (name, size) = (e.file_name(), if m.is_dir() { String::new() } else { m.len().to_string() });
+                if left.iter().any(|t| t.size == size || t.name.eq_ignore_ascii_case(&name)) {
                     let p = e.path().to_string_lossy().into_owned();
-                    let now = id_of(&p).unwrap_or_default();
-                    let mut now = now.split('|').skip(1);
-                    if now.next() == Some(serial) && now.next() == Some(index) {
-                        return Some(p);
+                    let id = id_of(&p).unwrap_or_default();
+                    let mut id = id.split('|').skip(1);
+                    let (serial, index) = (id.next(), id.next());
+                    if let Some(k) = left.iter().position(|t| Some(t.serial) == serial && Some(t.index) == index) {
+                        found(left.swap_remove(k).i, p);
                     }
                 }
                 if m.is_dir() {
@@ -111,7 +126,44 @@ fn walk(old: &str, id: &str, until: Instant) -> Option<String> {
             }
         }
     }
-    None
+    true
+}
+
+/// Procura os itens de rede numa thread, uma procura por vez; cada achado avisa a tela como um "renomeado por fora" (watch.rs).
+fn walk_later(app: tauri::AppHandle, mut items: Vec<(String, String)>) {
+    static ONE: Mutex<()> = Mutex::new(());
+    {
+        let mut w = WALKED.lock().unwrap();
+        let w = w.get_or_insert_default();
+        items.retain(|(_, id)| w.get(id).is_none_or(|(t, _)| t.elapsed() > RETRY));
+        for (_, id) in &items {
+            w.insert(id.clone(), (Instant::now(), false));
+        }
+    }
+    if items.is_empty() {
+        return;
+    }
+    std::thread::spawn(move || {
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        let forget = |id: &str| { WALKED.lock().unwrap().get_or_insert_default().remove(id); };
+        // servidor fora do ar: não conta como procurado
+        items.retain(|(_, id)| {
+            let up = id.split('|').next().is_some_and(|r| Path::new(r).exists());
+            if !up { forget(id); }
+            up
+        });
+        let all = walk(&items, Instant::now() + WALK, |i, to| {
+            forget(&items[i].1);
+            let _ = app.emit("item-renamed", serde_json::json!({ "from": items[i].0, "to": to }));
+        });
+        if all {
+            let mut w = WALKED.lock().unwrap();
+            let w = w.get_or_insert_default();
+            for (_, id) in &items {
+                if let Some(e) = w.get_mut(id) { e.1 = true; }
+            }
+        }
+    });
 }
 
 #[tauri::command]
@@ -121,25 +173,33 @@ pub async fn file_ids(paths: Vec<String>) -> Vec<Option<String>> {
 
 /// Para cada (caminho salvo, id): o caminho novo quando o salvo sumiu e o id ainda acha o item; senão None.
 /// Arquivo que foi para outro disco ganha outro id: aí vale o único arquivo do índice com o mesmo nome e tamanho.
+/// Item de rede é procurado em segundo plano e chega depois pelo evento "item-renamed".
 #[tauri::command]
-pub async fn find_moved(items: Vec<(String, String)>, state: tauri::State<'_, crate::search::SearchState>) -> Result<Vec<Option<String>>, String> {
-    let gone: Vec<usize> = (0..items.len()).filter(|&i| !Path::new(&items[i].0).exists()).collect();
+pub async fn find_moved(items: Vec<(String, String)>, app: tauri::AppHandle, state: tauri::State<'_, crate::search::SearchState>) -> Result<Vec<Option<String>>, String> {
     let mut out: Vec<Option<String>> = vec![None; items.len()];
-    let ids: Vec<(usize, String, String)> = gone.iter().map(|&i| (i, items[i].0.clone(), items[i].1.clone())).collect();
-    let found = tauri::async_runtime::spawn_blocking(move || {
-        let until = Instant::now() + WALK;
-        ids.into_iter()
-            .map(|(i, old, id)| {
-                let remote = id.split('|').next().is_some_and(is_remote);
-                (i, if remote { walk(&old, &id, until) } else { path_of(&id) })
-            })
-            .collect::<Vec<_>>()
+    let list = items.clone();
+    // (posição, ainda procurando na rede, caminho achado pelo id)
+    let gone = tauri::async_runtime::spawn_blocking(move || {
+        let (mut gone, mut far) = (vec![], vec![]);
+        for (i, (old, id)) in list.into_iter().enumerate() {
+            if Path::new(&old).exists() {
+                continue;
+            }
+            if id.split('|').next().is_some_and(is_remote) {
+                let done = WALKED.lock().unwrap().as_ref().and_then(|w| w.get(&id)).is_some_and(|w| w.1);
+                gone.push((i, !done, None));
+                far.push((old, id));
+            } else {
+                gone.push((i, false, path_of(&id)));
+            }
+        }
+        walk_later(app, far);
+        gone
     }).await.unwrap_or_default();
-    for (i, p) in found {
-        out[i] = p;
-    }
-    for &i in &gone {
-        if out[i].is_some() {
+    for (i, searching, found) in gone {
+        out[i] = found;
+        // na rede, só depois de percorrer tudo: com o servidor fora do ar, uma cópia local levaria a etiqueta
+        if out[i].is_some() || searching {
             continue;
         }
         // shortcut: pasta não guarda tamanho e não é procurada por nome (nome sozinho erra demais)
@@ -185,9 +245,14 @@ mod tests {
         // movido e renomeado; no lugar antigo entrou outro arquivo do mesmo tamanho
         std::fs::rename(&a, &b).unwrap();
         std::fs::write(dir.join("x").join("c.txt"), "conteudo").unwrap();
-        let soon = || Instant::now() + Duration::from_secs(30);
-        assert_eq!(walk(a.to_str().unwrap(), &id, soon()).as_deref(), b.to_str());
-        assert_eq!(walk(a.to_str().unwrap(), &id, Instant::now()), None);
+        let list = [(a.to_str().unwrap().to_string(), id)];
+        let run = |until| {
+            let mut got = vec![];
+            let all = walk(&list, until, |i, p| got.push((i, p)));
+            (all, got)
+        };
+        assert_eq!(run(Instant::now() + Duration::from_secs(30)), (true, vec![(0, b.to_str().unwrap().to_string())]));
+        assert_eq!(run(Instant::now()), (false, vec![]));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
