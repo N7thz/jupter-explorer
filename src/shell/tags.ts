@@ -82,7 +82,7 @@ if (typeof window !== "undefined") window.addEventListener("storage", (e) => {
 });
 
 // renomeado por fora do app na pasta aberta (watch.rs): a etiqueta vai junto. Renomear pelo app também chega aqui e não acha mais nada.
-// shortcut: só vale com o app aberto e dentro da pasta observada; mover para outra pasta (ou renomear com o app fechado) ainda perde a etiqueta.
+// Movido para outra pasta ou com o app fechado: `heal` acha pelo id quando a etiqueta é listada.
 if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window)
   listen<{ from: string; to: string }>("item-renamed", (e) => set(moved(state, [e.payload]))).catch(() => {});
 
