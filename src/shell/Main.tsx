@@ -387,7 +387,7 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
                     <div key={it.path} id={`row-${i}`} className={`tile${on ? " sel" : ""}${it.hidden ? " hid" : ""}${i === cursor ? " cur" : ""}${fresh.has(it.path) ? " new" : ""}`} role="option"
                       aria-selected={on} aria-setsize={items.length} aria-posinset={i + 1} title={err ? `${it.name}\nNão converteu: ${err}` : it.name} {...itemEvents(it)}>
                       <span className="pic">
-                        {it.kind === "image" || it.kind === "video"
+                        {it.kind === "image" || it.kind === "video" || it.kind === "other"
                           ? <Thumb path={it.path} mtime={it.mtime} size={192} className="gthumb" fallback={<KindIcon kind={it.kind} size={40} />} />
                           : <KindIcon kind={it.kind} size={40} />}
                         {err && <span className="gerr"><AlertTriangle size={14} aria-hidden /></span>}
@@ -417,7 +417,7 @@ export function Main({ folder, nav, unplugged, items, total, sort, onSort, sel, 
                   aria-selected={on} aria-setsize={items.length} aria-posinset={i + 1}
                   style={{ transform: `translateY(${start}px)`, gridTemplateColumns: layout.template }} {...itemEvents(it)}>
                   <span className="n">
-                    {it.kind === "image" || it.kind === "video"
+                    {it.kind === "image" || it.kind === "video" || it.kind === "other"
                       ? <Thumb path={it.path} mtime={it.mtime} size={40} className="thumb" fallback={<KindIcon kind={it.kind} />} />
                       : <KindIcon kind={it.kind} />}
                     <Name name={it.name} /><GitMark git={git} name={it.name} /><TagDots path={it.path} />{fresh.has(it.path) && <span className="tag">novo</span>}</span>
