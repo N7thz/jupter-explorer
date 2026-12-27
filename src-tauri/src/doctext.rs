@@ -1,9 +1,8 @@
 //! Texto do Word antigo (.doc) e de PDF escaneado (OCR do Windows), para a busca por conteúdo.
-use std::collections::HashMap;
 use std::io::{Cursor, Read};
-use std::path::Path;
-use std::sync::Mutex;
-use std::time::SystemTime;
+use std::path::{Path, PathBuf};
+use std::sync::Once;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Só as primeiras páginas de cada PDF escaneado passam pelo OCR (~0,5 s cada).
 const OCR_PAGES: u32 = 20;
@@ -55,24 +54,57 @@ pub fn doc_text(b: &[u8]) -> Option<String> {
     Some(out.replace(|c: char| c.is_control(), " "))
 }
 
-type Key = (String, u64, Option<SystemTime>);
-/// Texto já lido por OCR. shortcut: só na memória, refeito a cada abertura do app; salvar em disco se incomodar
-static DONE: Mutex<Option<HashMap<Key, String>>> = Mutex::new(None);
+/// Texto de OCR sem uso por este tempo é apagado.
+const KEEP: Duration = Duration::from_secs(90 * 24 * 3600);
 
-fn key(path: &str) -> Option<Key> {
-    let m = std::fs::metadata(Path::new(path)).ok()?;
-    Some((path.to_lowercase(), m.len(), m.modified().ok()))
+/// Onde fica o texto já lido deste PDF: `%LOCALAPPDATA%\Jupter\ocr\<hash do caminho, tamanho e data>.txt`. PDF alterado muda de nome e é relido.
+fn saved(path: &str) -> Option<PathBuf> {
+    use sha2::Digest;
+    let m = std::fs::metadata(path).ok()?;
+    let at = m.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_nanos();
+    let hash = sha2::Sha256::digest(format!("{}|{}|{at}", path.to_lowercase(), m.len()));
+    let name: String = hash.iter().map(|b| format!("{b:02x}")).collect();
+    let dir = Path::new(&std::env::var_os("LOCALAPPDATA")?).join("Jupter").join("ocr");
+    static PRUNE: Once = Once::new();
+    PRUNE.call_once(|| prune(&dir));
+    Some(dir.join(name + ".txt"))
+}
+
+fn prune(dir: &Path) {
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let old = e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|d| d > KEEP));
+        if old {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
+fn recall(file: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(file).ok()?;
+    // a data do arquivo é o último uso
+    let _ = std::fs::File::options().write(true).open(file).and_then(|f| f.set_modified(SystemTime::now()));
+    Some(text)
+}
+
+/// Grava ao lado e renomeia: texto pela metade nunca vale como lido.
+fn remember(file: &Path, text: &str) -> std::io::Result<()> {
+    std::fs::create_dir_all(file.parent().unwrap_or(file))?;
+    let part = file.with_extension("part");
+    std::fs::write(&part, text)?;
+    std::fs::rename(part, file)
 }
 
 pub fn ocr_cached(path: &str) -> Option<String> {
-    DONE.lock().unwrap().as_ref()?.get(&key(path)?).cloned()
+    recall(&saved(path)?)
 }
 
 /// Lê as primeiras páginas com o OCR do Windows, no idioma do usuário. `go` é conferido entre as páginas.
 pub fn ocr_pdf(path: &str, b: &[u8], go: impl Fn() -> bool) -> Option<String> {
-    let k = key(path)?;
+    let file = saved(path);
     let text = ocr(b, go).ok()??;
-    DONE.lock().unwrap().get_or_insert_default().insert(k, text.clone());
+    if let Some(f) = file {
+        let _ = remember(&f, &text); // sem gravar, só relê na próxima
+    }
     Some(text)
 }
 
@@ -140,6 +172,21 @@ mod tests {
         let text = ocr(&b, || true).unwrap().unwrap();
         assert!(text.to_lowercase().contains("contrato de aluguel"), "leu: {text}");
         assert!(ocr(&b, || false).unwrap().is_none());
+    }
+
+    #[test]
+    fn guarda_o_texto_e_apaga_o_sem_uso() {
+        let dir = std::env::temp_dir().join(format!("jupter-ocr-{}", std::process::id()));
+        let (a, b) = (dir.join("a.txt"), dir.join("b.txt"));
+        remember(&a, "um").unwrap();
+        remember(&b, "dois").unwrap();
+        for f in [&a, &b] {
+            std::fs::File::options().write(true).open(f).unwrap().set_modified(SystemTime::now() - KEEP - Duration::from_secs(60)).unwrap();
+        }
+        assert_eq!(recall(&a).as_deref(), Some("um")); // usado agora: fica
+        prune(&dir);
+        assert!(a.exists() && !b.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
