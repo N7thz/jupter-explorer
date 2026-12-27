@@ -18,6 +18,8 @@ export type SearchResult = {
   ms: number;
   /** com filtro de tamanho/data: nem todos os nomes que casam foram examinados */
   partial: boolean;
+  /** PDFs escaneados que o OCR não teve tempo de ler; repetir a busca lê mais */
+  unread: number;
   /** com `content`: caminho → trecho onde o texto aparece */
   snippets?: Record<string, string>;
 };

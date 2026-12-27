@@ -2538,6 +2538,7 @@ name = "jupter-explorer"
 version = "0.1.0"
 dependencies = [
  "calamine",
+ "cfb 0.17.0",
  "flate2",
  "image",
  "jupter-index",

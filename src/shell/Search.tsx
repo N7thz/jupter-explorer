@@ -31,6 +31,8 @@ function Marked({ name, terms }: { name: string; terms: string[] }) {
   return <>{name}</>;
 }
 
+const unreadText = (n: number) => `${formatCount(n)} ${n === 1 ? "PDF escaneado ficou" : "PDFs escaneados ficaram"} sem ler (o reconhecimento de texto demora). Repita a busca para ler mais.`;
+
 const asHit = (path: string): Hit => ({ path, name: path.split("\\").pop() ?? path, isDir: false, size: null, modified: null });
 
 export type SearchCommand = { id: string; label: string; hint?: string; keywords?: string; run: () => void };
@@ -251,6 +253,7 @@ export function Search({ open, onOpenChange, recent, onOpen, onReveal, commands 
               <div className="empty"><h3>Nada encontrado para “{q}”</h3>
                 <p>{res.partial
                   ? "Os filtros só olharam os primeiros 5.000 nomes que casam. Escreva mais do nome."
+                  : res.unread ? unreadText(res.unread)
                   : <>Procurei em nomes e caminhos de {formatCount(entries)} itens{type > 0 ? ` (só ${FILTERS[type].label.toLowerCase()})` : ""}{disk ? ` no disco ${disk.slice(0, 2)}` : ""}.</>}</p>
                 {(type > 0 || disk) && <div className="acts"><button className="btn ghost" onClick={() => { setFilter(0); setDisk(""); }}>Buscar em tudo</button></div>}
               </div>
@@ -279,6 +282,7 @@ export function Search({ open, onOpenChange, recent, onOpen, onReveal, commands 
                 </CommandList>
                 {q && res?.partial
                   ? <div className="more">Filtros aplicados só aos primeiros 5.000 nomes que casam. Escreva mais do nome.</div>
+                  : q && res?.unread ? <div className="more">{unreadText(res.unread)}</div>
                   : q && res && res.total > hits.length && <div className="more">Mostrando {formatCount(hits.length)} de {formatCount(res.total)}. Refine a busca para ver o resto.</div>}
               </>
             )}

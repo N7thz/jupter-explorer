@@ -78,6 +78,8 @@ impl SearchOpts {
 static GEN: AtomicU64 = AtomicU64::new(0);
 /// Arquivo maior que isto não é lido na busca por conteúdo.
 const CONTENT_MAX: u64 = 16 << 20;
+/// Tempo em que uma busca ainda começa a ler PDFs escaneados novos.
+const OCR_FOR: Duration = Duration::from_secs(15);
 
 /// Minúsculas e sem acento, como a busca por nome.
 fn fold(s: &str) -> String {
@@ -126,8 +128,26 @@ fn zip_text(b: &[u8], want: impl Fn(&str) -> bool) -> Option<String> {
     Some(out)
 }
 
-/// Texto do arquivo: texto puro (UTF-8 ou UTF-16 com BOM), PDF, Word, PowerPoint e OpenDocument.
-fn text_of(h: &Hit) -> Option<String> {
+/// Texto das células de todas as abas (xlsx, xlsm, xlsb e xls).
+fn sheet_text(b: &[u8]) -> Option<String> {
+    use calamine::{Data, Reader};
+    let mut book = calamine::open_workbook_auto_from_rs(std::io::Cursor::new(b)).ok()?;
+    let mut out = String::new();
+    for (_, range) in book.worksheets() {
+        for row in range.rows() {
+            for c in row.iter().filter(|c| !matches!(c, Data::Empty)) {
+                out.push_str(&c.to_string());
+                out.push(' ');
+            }
+            out.push('\n');
+        }
+    }
+    Some(out)
+}
+
+/// Texto do arquivo: texto puro (UTF-8 ou UTF-16 com BOM), PDF, Word, Excel, PowerPoint e OpenDocument.
+/// PDF sem texto (escaneado) passa por `ocr`.
+fn text_of(h: &Hit, ocr: impl Fn(&[u8]) -> Option<String>) -> Option<String> {
     if h.is_dir || h.size.is_none_or(|s| s > CONTENT_MAX) {
         return None;
     }
@@ -137,6 +157,9 @@ fn text_of(h: &Hit) -> Option<String> {
         "docx" | "docm" => zip_text(&b, |n| n == "word/document.xml"),
         "pptx" => zip_text(&b, |n| n.starts_with("ppt/slides/slide") && n.ends_with(".xml")),
         "odt" | "odp" | "ods" => zip_text(&b, |n| n == "content.xml"),
+        "xlsx" | "xlsm" | "xlsb" | "xls" => std::panic::catch_unwind(|| sheet_text(&b)).ok().flatten(),
+        // .doc que na verdade é RTF ou HTML segue como texto puro
+        "doc" if b.starts_with(&[0xD0, 0xCF, 0x11, 0xE0]) => crate::doctext::doc_text(&b),
         // lopdf pode entrar em pânico com PDF quebrado: vira "sem texto"
         "pdf" => std::panic::catch_unwind(|| {
             let d = lopdf::Document::load_mem(&b).ok()?;
@@ -144,7 +167,9 @@ fn text_of(h: &Hit) -> Option<String> {
             d.extract_text(&pages).ok()
         })
         .ok()
-        .flatten(),
+        .flatten()
+        .filter(|t| t.chars().any(char::is_alphanumeric))
+        .or_else(|| ocr(&b)),
         _ => {
             if let Some(u) = b.strip_prefix(&[0xFF, 0xFE]) {
                 Some(String::from_utf16_lossy(&u.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>()))
@@ -171,7 +196,11 @@ fn snippet(text: &str, needle: &str) -> Option<String> {
 }
 
 /// Lê os candidatos em paralelo e devolve os que contêm o texto, com o trecho; None se outra busca começou no meio.
-fn with_text(hits: Vec<Hit>, needle: &str, ticket: u64) -> Option<Vec<(Hit, String)>> {
+/// Passado `ocr_for`, nenhum PDF escaneado novo começa: o segundo valor diz quantos ficaram sem ler.
+fn with_text(hits: Vec<Hit>, needle: &str, ticket: u64, ocr_for: Duration) -> Option<(Vec<(Hit, String)>, usize)> {
+    let started = Instant::now();
+    let unread = AtomicUsize::new(0);
+    let current = || GEN.load(Ordering::Relaxed) == ticket;
     let needle = fold(needle.trim());
     let found: Vec<Mutex<Option<String>>> = hits.iter().map(|_| Mutex::new(None)).collect();
     let next = AtomicUsize::new(0);
@@ -180,17 +209,29 @@ fn with_text(hits: Vec<Hit>, needle: &str, ticket: u64) -> Option<Vec<(Hit, Stri
         for _ in 0..threads {
             s.spawn(|| loop {
                 let i = next.fetch_add(1, Ordering::Relaxed);
-                if i >= hits.len() || GEN.load(Ordering::Relaxed) != ticket {
+                if i >= hits.len() || !current() {
                     break;
                 }
-                if let Some(sn) = text_of(&hits[i]).and_then(|t| snippet(&t, &needle)) {
+                let ocr = |b: &[u8]| {
+                    let path = &hits[i].path;
+                    crate::doctext::ocr_cached(path).or_else(|| {
+                        if started.elapsed() >= ocr_for {
+                            unread.fetch_add(1, Ordering::Relaxed);
+                            return None;
+                        }
+                        crate::doctext::ocr_pdf(path, b, current)
+                    })
+                };
+                if let Some(sn) = text_of(&hits[i], ocr).and_then(|t| snippet(&t, &needle)) {
                     *found[i].lock().unwrap() = Some(sn);
                 }
             });
         }
     });
-    (GEN.load(Ordering::Relaxed) == ticket)
-        .then(|| hits.into_iter().zip(found).filter_map(|(h, f)| f.into_inner().unwrap().map(|s| (h, s))).collect())
+    current().then(|| {
+        let found = hits.into_iter().zip(found).filter_map(|(h, f)| f.into_inner().unwrap().map(|s| (h, s))).collect();
+        (found, unread.into_inner())
+    })
 }
 
 /// Dos caminhos dados (itens de etiqueta), os que contêm o texto, com o trecho.
@@ -206,7 +247,8 @@ pub async fn content_matches(paths: Vec<String>, needle: String) -> Result<std::
                 Some(Hit { path: p, name, is_dir: m.is_dir(), size: Some(m.len()), modified: None })
             })
             .collect();
-        with_text(hits, &needle, ticket).map(|v| v.into_iter().map(|(h, s)| (h.path, s)).collect()).ok_or_else(|| "Busca substituída por outra.".to_string())
+        // itens escolhidos a dedo: lê todos, sem limite de tempo para o OCR
+        with_text(hits, &needle, ticket, Duration::MAX).map(|(v, _)| v.into_iter().map(|(h, s)| (h.path, s)).collect()).ok_or_else(|| "Busca substituída por outra.".to_string())
     })
     .await
     .map_err(|e| format!("Falha na busca: {e}"))?
@@ -218,6 +260,8 @@ pub struct SearchResponse {
     result: SearchResult,
     /// há mais nomes que casam do que os examinados pelo filtro
     partial: bool,
+    /// PDFs escaneados que ficaram sem ler: o OCR passou do tempo (repetir a busca continua de onde parou)
+    unread: usize,
     /// com `conteúdo:`: caminho → trecho onde o texto aparece
     #[serde(skip_serializing_if = "std::collections::HashMap::is_empty")]
     snippets: std::collections::HashMap<String, String>,
@@ -445,18 +489,20 @@ pub async fn search(opts: SearchOpts, state: State<'_, SearchState>) -> Result<S
         });
         r.total = r.total.saturating_sub(before - r.hits.len());
         let mut partial = false;
+        let mut unread = 0;
         let mut snippets = std::collections::HashMap::new();
         if opts.filtered() {
             partial = r.total > r.hits.len();
             r.hits.retain(|h| opts.keeps(h));
             if let Some(c) = opts.content.as_deref().filter(|c| !c.trim().is_empty()) {
-                let found = with_text(std::mem::take(&mut r.hits), c, ticket).ok_or("Busca substituída por outra.")?;
+                let (found, left) = with_text(std::mem::take(&mut r.hits), c, ticket, OCR_FOR).ok_or("Busca substituída por outra.")?;
+                unread = left;
                 (r.hits, snippets) = found.into_iter().map(|(h, s)| (h.clone(), (h.path, s))).unzip();
             }
             r.total = r.hits.len();
             r.hits.truncate(limit);
         }
-        Ok(SearchResponse { result: r, partial, snippets })
+        Ok(SearchResponse { result: r, partial, unread, snippets })
     })
     .await
     .map_err(|e| format!("Falha na busca: {e}"))?
@@ -521,10 +567,10 @@ mod tests {
             hit("d.txt", &utf16),
         ];
         let ticket = GEN.fetch_add(1, Ordering::Relaxed) + 1;
-        let names = |n: &str| with_text(hits.clone(), n, ticket).unwrap().into_iter().map(|(h, _)| h.name).collect::<Vec<_>>();
+        let names = |n: &str| with_text(hits.clone(), n, ticket, OCR_FOR).unwrap().0.into_iter().map(|(h, _)| h.name).collect::<Vec<_>>();
         assert_eq!(names("ACAO"), ["a.txt"]);
         assert_eq!(names("relatorio anual"), ["d.txt"]);
-        assert_eq!(with_text(hits.clone(), "senha", ticket).unwrap()[0].1, "a senha é Ação");
+        assert_eq!(with_text(hits.clone(), "senha", ticket, OCR_FOR).unwrap().0[0].1, "a senha é Ação");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -537,11 +583,39 @@ mod tests {
         z.write_all("<w:document><w:p><w:r><w:t>Contrato &amp; anexo</w:t></w:r></w:p><w:p><w:t>Cláusula 3</w:t></w:p></w:document>".as_bytes()).unwrap();
         z.finish().unwrap();
         let h = Hit { path: p.to_string_lossy().into(), name: "c.docx".into(), is_dir: false, size: Some(10), modified: None };
-        let t = text_of(&h).unwrap();
+        let t = text_of(&h, |_| None).unwrap();
         assert_eq!(snippet(&t, "clausula").as_deref(), Some("Contrato & anexo Cláusula 3"));
         assert_eq!(snippet(&t, "nada"), None);
         assert!(snippet(&"x".repeat(100), "xx").unwrap().ends_with('…'));
         std::fs::remove_file(&p).unwrap();
+    }
+
+    #[test]
+    fn le_planilha_e_pdf_escaneado() {
+        use std::io::Write;
+        let dir = std::env::temp_dir().join(format!("jupter-xlsx-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let hit = |name: &str| Hit { path: dir.join(name).to_string_lossy().into(), name: name.into(), is_dir: false, size: Some(10), modified: None };
+        let mut z = zip::ZipWriter::new(std::fs::File::create(dir.join("a.xlsx")).unwrap());
+        for (n, x) in [
+            ("_rels/.rels", r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>"#),
+            ("xl/workbook.xml", r#"<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="A" sheetId="1" r:id="rId1"/></sheets></workbook>"#),
+            ("xl/_rels/workbook.xml.rels", r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#),
+            ("xl/worksheets/sheet1.xml", r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Orçamento</t></is></c><c r="B1"><v>42</v></c></row></sheetData></worksheet>"#),
+        ] {
+            z.start_file(n, zip::write::SimpleFileOptions::default()).unwrap();
+            z.write_all(x.as_bytes()).unwrap();
+        }
+        z.finish().unwrap();
+        assert_eq!(snippet(&text_of(&hit("a.xlsx"), |_| None).unwrap(), "orcamento 42").as_deref(), Some("Orçamento 42"));
+        std::fs::write(dir.join("a.pdf"), "%PDF-1.4 sem texto").unwrap();
+        assert_eq!(text_of(&hit("a.pdf"), |_| Some("do ocr".into())).as_deref(), Some("do ocr"));
+        // tempo esgotado: conta como não lido (sem avançar o GEN, que cancelaria a busca do outro teste)
+        let ticket = GEN.load(Ordering::Relaxed);
+        if let Some((v, unread)) = with_text(vec![hit("a.pdf")], "x", ticket, Duration::ZERO) {
+            assert!(v.is_empty() && unread == 1);
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

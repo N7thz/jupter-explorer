@@ -1,5 +1,6 @@
 mod convert;
 mod custom;
+mod doctext;
 mod dragout;
 mod drives;
 mod fileops;
