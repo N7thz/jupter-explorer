@@ -1,5 +1,6 @@
 mod convert;
 mod custom;
+mod dialogs;
 mod doctext;
 mod dragout;
 mod drives;
@@ -95,6 +96,8 @@ pub fn run() {
             shellmenu::open_handlers,
             shellmenu::open_with_handler,
             preview::allow_asset,
+            dialogs::pick_image,
+            dialogs::save_theme,
             quick::rotate_images,
             quick::merge_pdfs,
             quick::images_to_pdf,

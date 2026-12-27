@@ -1,5 +1,6 @@
 /* Jupter Explorer · tokens (aprovados em 2026-12-08; roxo + gradiente no mesmo dia, ver DESIGN.md)
-   Tema segue o Windows (prefers-color-scheme); data-theme="light|dark" força um (Configurações > Aparência). */
+   Tema segue o Windows (prefers-color-scheme); data-theme="light|dark" força um.
+   Com o app aberto, src/shell/theme.ts troca as cores, a fonte, os tamanhos e os cantos pelos do tema escolhido: valor daqui é só o ponto de partida. */
 
 :root {
   /* tipografia */

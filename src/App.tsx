@@ -17,7 +17,9 @@ import { groupItems } from "./shell/groups";
 import { RecycleBin } from "./shell/RecycleBin";
 import { openDupes, openSpace, SpaceViews } from "./shell/SpaceViews";
 import { virtualOf } from "./shell/saved";
-import { GLOW_K, GRAD_DEFAULT, type Gradient, Settings, type Theme } from "./shell/Settings";
+import { Settings } from "./shell/Settings";
+import type { Theme } from "./shell/theme";
+import { ThemeBackdrop, ThemeEditor } from "./shell/Themes";
 import { UpdateStrip } from "./shell/Update";
 import { useConvert } from "./shell/Convert";
 import { useDual } from "./shell/Dual";
@@ -107,17 +109,8 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
   const tab = T.activeTab(tabs);
   const path = T.pathOf(tab);
   const home = known?.home ?? "C:\\";
-  // aparência (Configurações): data-theme força claro/escuro; sem ele os tokens seguem o Windows
-  const [theme] = usePref<Theme>("theme", "system");
-  const [gradient] = usePref<Gradient>("gradient", "soft");
-  const [gradColors] = usePref<[string, string]>("gradColors", GRAD_DEFAULT);
-  useEffect(() => {
-    const root = document.documentElement;
-    if (theme === "system") delete root.dataset.theme; else root.dataset.theme = theme;
-    root.style.setProperty("--glow-k", String(GLOW_K[gradient] ?? GLOW_K.soft));
-    root.style.setProperty("--bg-c1", gradColors[0]);
-    root.style.setProperty("--bg-c2", gradColors[1]);
-  }, [theme, gradient, gradColors]);
+  // tema sendo editado: a janela toda mostra ele até salvar ou cancelar
+  const [editTheme, setEditTheme] = useState<Theme | null>(null);
   const [showHidden, setShowHidden] = usePref("hidden", false);
   const folder = useFolder(path, showHidden);
 
@@ -297,7 +290,7 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
       { id: "dupes", label: "Encontrar duplicados nesta pasta", keywords: "repetidos iguais cópias hash", run: () => openDupes(path) },
     ]),
     { id: "recycle", label: "Abrir a Lixeira", keywords: "restaurar apagar excluídos lixo", run: () => setRecycle(true) },
-    { id: "settings", label: "Configurações", hint: hint("settings"), keywords: "preferências opções ajustes", run: () => setSettings(true) },
+    { id: "settings", label: "Configurações", hint: hint("settings"), keywords: "preferências opções ajustes tema cores aparência", run: () => setSettings(true) },
     { id: "default-explorer", label: isDefault ? "Voltar a abrir pastas no Explorer do Windows" : "Usar o Jupter como explorador padrão",
       keywords: "win+e padrão pastas windows explorer", hint: isDefault ? "ligado" : undefined,
       run: () => setDefaultExplorer(!isDefault)
@@ -310,7 +303,9 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
   ];
 
   return (
-    <div className={`app${previewOn ? "" : " nopv"}${dual.cls}`}>
+    <>
+    <ThemeBackdrop edit={editTheme} />
+    <div className={`app${previewOn || editTheme ? "" : " nopv"}${dual.cls}`}>
       <Sidebar current={path} known={known} pinned={pinned} recent={recent} drives={drives} onSftp={onSftp} onForget={onForget}
         onGo={nav.go}
         onRecycle={() => setRecycle(true)}
@@ -329,7 +324,8 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
         actions={{ isPinned, togglePin, convert: conv.start, converting: conv.busy,
           cut: ops.cut, copyItems: ops.copy, paste: ops.clip ? ops.paste : undefined, rename: ops.rename, trash: ops.trash,
           newFolder: ops.newFolder, extract: ops.extract, compress: ops.compress, showHidden, toggleHidden: () => setShowHidden((v) => !v), quick: quick.actions }} />
-      {previewOn && <Preview item={marked.length > 1 ? undefined : cursorItem} many={marked.length > 1 ? marked : undefined}
+      {editTheme ? <ThemeEditor key={editTheme.id} t={editTheme} onChange={setEditTheme} onDone={() => { setEditTheme(null); setSettings(true); }} />
+        : previewOn && <Preview item={marked.length > 1 ? undefined : cursorItem} many={marked.length > 1 ? marked : undefined}
         onOpen={(it: Item) => (it.isDir ? nav.go : openFile)(it.path)}
         pinned={!!cursorItem && isPinned(cursorItem.path)}
         onTogglePin={togglePin}
@@ -342,9 +338,11 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
       {ops.ui}
       {quick.ui}
       <RecycleBin open={recycle} onClose={() => setRecycle(false)} onReveal={(p) => { setRecycle(false); reveal(p); }} />
-      <Settings open={settings} onClose={() => setSettings(false)} dual={dual} isDefault={isDefault} onDefault={setIsDefault} />
+      <Settings open={settings} onClose={() => setSettings(false)} dual={dual} isDefault={isDefault} onDefault={setIsDefault}
+        onEditTheme={(t) => { setSettings(false); setEditTheme(t); }} />
       <SpaceViews go={nav.go} openFile={openFile} reveal={reveal} trash={ops.trashNow} />
       <UpdateStrip />
     </div>
+    </>
   );
 }

@@ -16,25 +16,12 @@ import { Switch as SdkSwitch, SwitchThumb } from "@ui-sdk/react/switch";
 import { Check, Seg } from "./controls";
 import { ActionsSection, ShortcutsSection } from "./SettingsMore";
 import { hint } from "./keys";
+import type { Theme } from "./theme";
+import { ThemeSection, useLegible } from "./Themes";
 import "./settings.css";
 
 type View = "list" | "grid" | "columns";
 const VIEWS: [View, string][] = [["list", "Lista"], ["grid", "Grade"], ["columns", "Colunas"]];
-export type Theme = "system" | "light" | "dark";
-const THEMES: [Theme, string][] = [["system", "Sistema"], ["light", "Claro"], ["dark", "Escuro"]];
-export type Gradient = "off" | "soft" | "medium" | "strong";
-const GRADIENTS: [Gradient, string][] = [["off", "Desligado"], ["soft", "Suave"], ["medium", "Médio"], ["strong", "Forte"]];
-/** Multiplicador de --glow-k (tokens.css); "strong" é o gradiente original. */
-export const GLOW_K: Record<Gradient, number> = { off: 0, soft: 0.6, medium: 0.8, strong: 1 };
-/** Cores do fundo (--bg-c1 canto de cima, --bg-c2 canto de baixo); o primeiro par é o da marca. */
-export const GRAD_PAIRS: [string, [string, string]][] = [
-  ["Roxo e ciano", ["#7C3AED", "#06B6D4"]],
-  ["Azul e violeta", ["#2563EB", "#A855F7"]],
-  ["Rosa e laranja", ["#EC4899", "#F97316"]],
-  ["Verde e azul", ["#10B981", "#3B82F6"]],
-  ["Âmbar e vermelho", ["#F59E0B", "#EF4444"]],
-];
-export const GRAD_DEFAULT = GRAD_PAIRS[0][1];
 const DEFAULT_COLS: ColId[] = ["modified", "kind", "size"];
 const SERVICE = { running: "Ativa: índice NTFS pelo serviço, todos os discos", stopped: "Serviço parado: busca por varredura, mais lenta", "not-installed": "Desligada: busca por varredura, mais lenta" };
 
@@ -44,6 +31,7 @@ type Props = {
   dual: { on: boolean; toggle: () => void };
   isDefault: boolean;
   onDefault: (on: boolean) => void;
+  onEditTheme: (t: Theme) => void;
 };
 
 function Switch({ label, hint, on, onChange, disabled }: { label: string; hint?: string; on: boolean; onChange: (on: boolean) => void; disabled?: boolean }) {
@@ -60,10 +48,8 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
 }
 
 /** Configurações: reúne as preferências do app; tudo vale na hora e fica salvo. */
-export function Settings({ open, onClose, dual, isDefault, onDefault }: Props) {
-  const [theme, setTheme] = usePref<Theme>("theme", "system");
-  const [gradient, setGradient] = usePref<Gradient>("gradient", "soft");
-  const [gradColors, setGradColors] = usePref<[string, string]>("gradColors", GRAD_DEFAULT);
+export function Settings({ open, onClose, dual, isDefault, onDefault, onEditTheme }: Props) {
+  const colors = useLegible();
   const [view, setView] = usePref<View>("view", "list");
   const [hidden, setHidden] = usePref("hidden", false);
   const [preview, setPreview] = usePref("preview", true);
@@ -110,30 +96,10 @@ export function Settings({ open, onClose, dual, isDefault, onDefault }: Props) {
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogBackdrop className="scrim" />
-      <DialogContent className="ask set">
+      <DialogContent className="ask set" style={colors}>
         <DialogTitle className="ask-t">Configurações</DialogTitle>
         <Scroll area="ask-sa" className="ask-body">
-          <section>
-            <h3>Aparência</h3>
-            <Row label="Tema" hint="Sistema segue o claro ou escuro do Windows.">
-              <Seg label="Tema" value={theme} options={THEMES} onChange={setTheme} />
-            </Row>
-            <Row label="Gradiente do fundo" hint="Desligado tira o gradiente.">
-              <Seg label="Gradiente do fundo" value={gradient} options={GRADIENTS} onChange={setGradient} />
-            </Row>
-            <Row label="Cores do gradiente" hint="O roxo da seleção não muda.">
-              <div className="set-grad" role="group" aria-label="Cores do gradiente">
-                {GRAD_PAIRS.map(([name, [a, b]]) => {
-                  const on = gradColors[0].toLowerCase() === a.toLowerCase() && gradColors[1].toLowerCase() === b.toLowerCase();
-                  return <button key={name} className={on ? "on" : ""} aria-pressed={on} aria-label={name} title={name}
-                    style={{ background: `linear-gradient(135deg, ${a}, ${b})` }} onClick={() => setGradColors([a, b])} />;
-                })}
-                <input type="color" aria-label="Cor do canto de cima" title="Cor do canto de cima" value={gradColors[0]} onChange={(e) => setGradColors([e.target.value, gradColors[1]])} />
-                <input type="color" aria-label="Cor do canto de baixo" title="Cor do canto de baixo" value={gradColors[1]} onChange={(e) => setGradColors([gradColors[0], e.target.value])} />
-                <button className="btn" disabled={gradColors[0] === GRAD_DEFAULT[0] && gradColors[1] === GRAD_DEFAULT[1]} onClick={() => setGradColors(GRAD_DEFAULT)}>Restaurar padrão</button>
-              </div>
-            </Row>
-          </section>
+          <ThemeSection onEdit={onEditTheme} />
 
           <section>
             <h3>Geral</h3>
