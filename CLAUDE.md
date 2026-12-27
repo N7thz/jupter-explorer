@@ -7,7 +7,7 @@ Explorador de arquivos para Windows 10/11: Tauri 2 (Rust) + React 19 + Vite + Ty
 - `bun run tauri dev`: app em desenvolvimento (Vite na porta **1430**; a 1420 é do projeto Termo)
 - `bun test`: testes do front (`src/**/*.test.ts`)
 - `bunx tsc --noEmit -p .`: typecheck do front (~15 s)
-- `cargo test --workspace`: testes do Rust. Com "Acesso negado" no build script (serviço `jupter-indexer` rodando de `target\debug`), use `TAURI_CONFIG='{"bundle":{"externalBin":[]}}'`
+- `cargo test --workspace`: testes do Rust
 - `bun run teste:tela`: abre o app com perfil e dados temporários e testa as telas (~1 min depois de compilado; feche o `tauri dev` antes)
 - `cargo test --release -p jupter-index -- --include-ignored`: tempo de busca com 1 milhão de itens
 - `bun run release`: instalador assinado (precisa da chave em `%USERPROFILE%\.tauri`; não rode sem pedirem)
