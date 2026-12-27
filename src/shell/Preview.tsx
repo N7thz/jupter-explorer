@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { Copy, ExternalLink, Pin, PinOff, RefreshCw } from "lucide-react";
+import { Copy, ExternalLink, ScanText, Pin, PinOff, RefreshCw } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { convertTargets } from "../api/convert";
+import { imageText } from "../api/content";
 import { type FileInfo, fileInfo } from "../api/preview";
 import { OpenWithButton } from "./OpenWithMenu";
 import { cancelTransfer, type DirSize, dirSize } from "../api/fileops";
@@ -13,6 +14,7 @@ import { kindText } from "./Main";
 import { Media, type MediaMeta } from "./preview/Media";
 import { HashRow } from "./Quick";
 import { Scroll } from "./Scroll";
+import { isVfs } from "./vfs";
 import { formatDuration } from "./preview/parse";
 
 const I = { size: 16, strokeWidth: 1.5, "aria-hidden": true } as const;
@@ -117,6 +119,24 @@ function FolderSize({ path }: { path: string }) {
   </span>;
 }
 
+/** Texto dentro da imagem, sob demanda, pronto para copiar. */
+function ImageText({ path }: { path: string }) {
+  const [t, setT] = useState<{ text?: string; busy?: boolean; err?: string; copied?: boolean }>({});
+  if (t.text == null) return (
+    <div className="pv-ocr">
+      <Button className="btn" disabled={t.busy} onClick={() => { setT({ busy: true }); imageText(path).then((text) => setT({ text: text.trim() }), (e) => setT({ err: String(e) })); }}><ScanText {...I} />{t.busy ? "Lendo o texto…" : "Ler o texto da imagem"}</Button>
+      {t.err && <div className="pv-error" role="alert">{t.err}</div>}
+    </div>
+  );
+  if (!t.text) return <div className="pv-ocr"><p role="status">Nenhum texto encontrado nesta imagem.</p></div>;
+  return (
+    <div className="pv-ocr">
+      <textarea readOnly aria-label="Texto da imagem" value={t.text} rows={Math.min(10, t.text.split("\n").length + 1)} />
+      <Button className="btn" onClick={() => { navigator.clipboard.writeText(t.text!); setT({ ...t, copied: true }); }}><Copy {...I} />{t.copied ? "Copiado" : "Copiar o texto"}</Button>
+    </div>
+  );
+}
+
 function Single({ item, onOpen, pinned, onTogglePin, onConvert, converting, fast }: Omit<Props, "item" | "many"> & { item: Item; fast: boolean }) {
   const [info, setInfo] = useState<FileInfo | null>(null);
   const [media, setMedia] = useState<MediaMeta>({});
@@ -144,6 +164,7 @@ function Single({ item, onOpen, pinned, onTogglePin, onConvert, converting, fast
           )}
         </div>
         {failure && <div className="pv-error" role="alert">{failure}</div>}
+        {item.kind === "image" && item.ext !== "svg" && !isVfs(item.path) && <ImageText path={item.path} />}
         {!item.isDir && <Conv files={[item]} onConvert={onConvert} converting={converting} />}
         <dl className="meta">
           {!item.isDir && <><dt>Tamanho</dt><dd>{formatSize(item.size)}</dd></>}

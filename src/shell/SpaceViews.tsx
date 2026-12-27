@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
 import { ChevronRight, ExternalLink, FolderSearch, LoaderCircle, Trash2 } from "lucide-react";
 import { cancelTransfer } from "../api/fileops";
-import { type DupProgress, findDuplicates, type Space, type SpaceNode, type SpaceProgress, spaceScan } from "../api/space";
+import { type DupProgress, type EmptyProgress, findDuplicates, findEmpty, type Space, type SpaceNode, type SpaceProgress, spaceScan } from "../api/space";
 import type { Kind } from "./data";
 import { formatDate, kindOf } from "./folder";
 import { formatCount, formatSize } from "./format";
@@ -14,15 +14,18 @@ import { autoMark, type Group, join, type Keep, prune, squarify, without } from 
 import "./space.css";
 
 // quem abre (menu da pasta, Ctrl+K) não precisa conhecer quem desenha: um estado só no módulo
-type Want = { kind: "space" | "dupes"; path: string } | null;
+type Want = { kind: "space" | "dupes" | "empty"; path: string } | null;
 let want: Want = null;
 const subs = new Set<() => void>();
 const set = (w: Want) => { want = w; subs.forEach((f) => f()); };
 export const openSpace = (path: string) => set({ kind: "space", path });
 export const openDupes = (path: string) => set({ kind: "dupes", path });
+export const openEmpty = (path: string) => set({ kind: "empty", path });
 const useWant = () => useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => want);
 
-const newJob = () => (Date.now() % 1e9) | 0;
+let lastJob = 0;
+/** nunca repete: dois trabalhos no mesmo milissegundo teriam o mesmo número, e cancelar um cancelaria o outro */
+const newJob = () => (lastJob = Math.max(lastJob + 1, (Date.now() % 1e9) | 0));
 const nameOf = (p: string) => p.replace(/\\$/, "").split("\\").pop() || p;
 const extOfName = (n: string) => (n.includes(".") ? n.split(".").pop()!.toLowerCase() : "");
 const dirOf = (p: string) => p.slice(0, p.lastIndexOf("\\")) || p;
@@ -38,7 +41,7 @@ export type SpaceActions = {
   trash: (paths: string[]) => Promise<string[]>;
 };
 
-/** "Analisar espaço" e "Encontrar duplicados": janelas abertas por openSpace/openDupes. */
+/** "Analisar espaço", "Encontrar duplicados" e "Pastas vazias": janelas abertas por openSpace/openDupes/openEmpty. */
 export function SpaceViews(a: SpaceActions) {
   const w = useWant();
   const close = () => set(null);
@@ -46,8 +49,9 @@ export function SpaceViews(a: SpaceActions) {
   return (
     <Dialog open={!!w} onOpenChange={(o) => { if (!o) close(); }}>
       <DialogBackdrop className="scrim" />
-      <DialogContent className={`ask sp${w?.kind === "dupes" ? " dp" : ""}`}>
+      <DialogContent className={`ask sp${w && w.kind !== "space" ? " dp" : ""}`}>
         {w?.kind === "space" && <SpaceMap key={w.path} path={w.path} a={act} onClose={close} />}
+        {w?.kind === "empty" && <Empties key={w.path} path={w.path} a={act} onClose={close} />}
         {w?.kind === "dupes" && <Dupes key={w.path} path={w.path} a={act} onClose={close} />}
       </DialogContent>
     </Dialog>
@@ -55,7 +59,7 @@ export function SpaceViews(a: SpaceActions) {
 }
 
 /** Roda um trabalho cancelável do Rust ouvindo o progresso dele. Fechar a janela cancela. */
-function useJob<T, P extends { job: number }>(event: string, start: (job: number) => Promise<T>) {
+export function useJob<T, P extends { job: number }>(event: string, start: (job: number) => Promise<T>) {
   const [res, setRes] = useState<T | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [prog, setProg] = useState<P | null>(null);
@@ -63,13 +67,14 @@ function useJob<T, P extends { job: number }>(event: string, start: (job: number
   useEffect(() => {
     const id = (job.current = newJob());
     const un = listen<P>(event, (e) => e.payload.job === id && setProg(e.payload));
-    start(id).then(setRes, (e) => setErr(String(e))).finally(() => { job.current = 0; });
-    return () => { un.then((f) => f()); if (job.current) cancelTransfer(id).catch(() => {}); };
+    // só vale a resposta da montagem atual: a de uma já desmontada chega como "Cancelado."
+    start(id).then((r) => { if (job.current === id) setRes(r); }, (e) => { if (job.current === id) setErr(String(e)); }).finally(() => { if (job.current === id) job.current = 0; });
+    return () => { un.then((f) => f()); if (job.current === id) { job.current = 0; cancelTransfer(id).catch(() => {}); } };
   }, []);
   return { res, setRes, err, prog, cancel: () => job.current && cancelTransfer(job.current) };
 }
 
-function Working({ title, line, sub, onCancel }: { title: string; line: string; sub?: string; onCancel: () => void }) {
+export function Working({ title, line, sub, onCancel }: { title: string; line: string; sub?: string; onCancel: () => void }) {
   return (
     <>
       <DialogTitle className="ask-t">{title}</DialogTitle>
@@ -277,6 +282,54 @@ function Dupes({ path, a, onClose }: { path: string; a: SpaceActions; onClose: (
         <button className="btn ghost" onClick={onClose}>Fechar</button>
         {groups.length > 0 && <button className="btn primary" disabled={!marked.size || busy} onClick={() => setConfirm(true)}>
           Mandar {formatCount(marked.size)} para a Lixeira{marked.size ? ` (${formatSize(bytes)})` : ""}</button>}
+      </div>
+    </>
+  );
+}
+
+// ---------- pastas vazias ----------
+
+function Empties({ path, a, onClose }: { path: string; a: SpaceActions; onClose: () => void }) {
+  const job = useJob<string[], EmptyProgress>("empty-progress", (id) => findEmpty(id, path));
+  const [off, setOff] = useState<Set<string>>(new Set()); // as que a pessoa desmarcou
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const list = job.res;
+
+  if (job.err) return <><DialogTitle className="ask-t">Pastas vazias</DialogTitle><p className="ask-b">{job.err === "Cancelado." ? "Cancelado." : `Não deu para ler ${path}: ${job.err}`}</p><div className="ask-a"><button className="btn primary" onClick={onClose}>Fechar</button></div></>;
+  if (!list) return <Working title={`Procurando pastas vazias em ${nameOf(path)}`} line={job.prog ? plural(job.prog.dirs, "pasta", "pastas") : "Começando…"} sub={job.prog?.current} onCancel={() => { job.cancel(); onClose(); }} />;
+
+  // shortcut: só as primeiras SHOWN na tela e no envio; repetir a procura mostra o resto
+  const rows = list.slice(0, SHOWN);
+  const marked = rows.filter((p) => !off.has(p));
+  const toggle = (p: string) => setOff((m) => { const n = new Set(m); if (n.has(p)) n.delete(p); else n.add(p); return n; });
+  const send = async () => {
+    setBusy(true); setErr(null);
+    const gone = new Set(await a.trash(marked).catch((e) => { setErr(String(e)); return [] as string[]; }));
+    setBusy(false);
+    job.setRes(list.filter((p) => !gone.has(p)));
+  };
+  const pre = path.replace(/\\?$/, "\\");
+  return (
+    <>
+      <DialogTitle className="ask-t">Pastas vazias em {nameOf(path)}{list.length ? ` · ${formatCount(list.length)}` : ""}</DialogTitle>
+      {!list.length ? <p className="ask-b">Nenhuma pasta vazia aqui.</p> : (
+        <Scroll area="rb-sa" className="rb-list">
+          {rows.map((p) => (
+            <div key={p} className={`rb-row dp-row${off.has(p) ? "" : " sel"}`} onClick={() => toggle(p)}>
+              <Check checked={!off.has(p)} onChange={() => toggle(p)} label={p} />
+              <span className="dp-path" title={p}>{p.startsWith(pre) ? p.slice(pre.length) : p}</span>
+              <span />
+              <button className="ib" aria-label="Mostrar na pasta" title="Mostrar na pasta" onClick={(e) => { e.stopPropagation(); a.reveal(p); }}><FolderSearch size={14} strokeWidth={1.5} aria-hidden /></button>
+            </div>
+          ))}
+          {list.length > SHOWN && <p className="rb-empty">Mostrando as primeiras {SHOWN}, de {formatCount(list.length)}.</p>}
+        </Scroll>
+      )}
+      <p className={`ask-err${err ? " on" : ""}`} role="alert">{err}</p>
+      <div className="ask-a">
+        <button className="btn ghost" onClick={onClose}>Fechar</button>
+        {list.length > 0 && <button className="btn primary" disabled={!marked.length || busy} onClick={send}>Mandar {formatCount(marked.length)} para a Lixeira</button>}
       </div>
     </>
   );

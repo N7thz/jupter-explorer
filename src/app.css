@@ -420,3 +420,9 @@ img.pv-fit:not([data-loaded]) { opacity: 0; }
 .pv-full { position: absolute; left: 50%; bottom: var(--s2); translate: -50% 0; z-index: 1; white-space: nowrap; background: var(--panel); box-shadow: var(--shadow-dialog); }
 .pv-msg > span { display: flex; flex-direction: column; align-items: center; gap: var(--s2); }
 .pv-msg .btn { color: var(--text); font-size: var(--text-sm); }
+.pv-ocr { display: grid; justify-items: start; gap: var(--s2); }
+.pv-ocr p { margin: 0; color: var(--text-3); }
+.pv-ocr textarea { width: 100%; resize: vertical; font: inherit; color: var(--text); background: var(--hover); border: 1px solid var(--line); border-radius: var(--r-row); padding: var(--s2) var(--s3); }
+.sy-pick { display: flex; gap: var(--s2); }
+.sy-pick .field { flex: 1; min-width: 0; }
+.sy-pick .btn { flex-shrink: 0; }

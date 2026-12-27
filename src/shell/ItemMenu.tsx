@@ -1,4 +1,4 @@
-import { MoreHorizontal, ChartPie, Files, ChevronRight, ClipboardPaste, Copy, CopyPlus, Eye, EyeOff, FileArchive, FolderPlus, PackageOpen, Pencil, Scissors, Trash2, ExternalLink, FolderOpen, FolderSearch, Info, LayoutGrid, List, Pin, PinOff, PlusSquare, RefreshCw, RotateCw, SquareTerminal } from "lucide-react";
+import { MoreHorizontal, ChartPie, Files, ChevronRight, ClipboardPaste, Copy, CopyPlus, Eye, EyeOff, FileArchive, FolderMinus, FolderPlus, PackageOpen, Pencil, Scissors, Trash2, ExternalLink, FolderOpen, FolderSearch, Info, LayoutGrid, List, Pin, PinOff, PlusSquare, RefreshCw, RotateCw, SquareTerminal } from "lucide-react";
 import { MenuContent, MenuItem, MenuItemIcon, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger } from "@ui-sdk/react/menu";
 import { useEffect, useState } from "react";
 import { convertTargets } from "../api/convert";
@@ -15,7 +15,7 @@ import { QuickItems, type QuickActions } from "./Quick";
 import { CustomItems } from "./CustomMenu";
 import { TagMenu } from "./TagViews";
 import { virtualOf } from "./saved";
-import { openDupes, openSpace } from "./SpaceViews";
+import { openDupes, openEmpty, openSpace } from "./SpaceViews";
 
 const I = { size: 16, strokeWidth: 1.5, "aria-hidden": true } as const;
 
@@ -108,6 +108,7 @@ export function ItemMenu({ items, folder, all, a }: { items: Item[]; folder: str
           <FolderConvert all={all} a={a} />
           {!virtualOf(folder) && <Act icon={<ChartPie {...I} />} label="Analisar espaço" onSelect={() => openSpace(folder)} />}
           {!virtualOf(folder) && <Act icon={<Files {...I} />} label="Encontrar duplicados" onSelect={() => openDupes(folder)} />}
+          {!virtualOf(folder) && <Act icon={<FolderMinus {...I} />} label="Encontrar pastas vazias" onSelect={() => openEmpty(folder)} />}
           <MenuSeparator className="msep" />
           {a.view === "grid"
             ? <Act icon={<List {...I} />} label="Ver como lista" onSelect={() => a.setView("list")} />
@@ -134,6 +135,7 @@ export function ItemMenu({ items, folder, all, a }: { items: Item[]; folder: str
           {one && EXTRACTABLE.test(one.name) && <Act icon={<PackageOpen {...I} />} label="Extrair aqui" onSelect={() => a.extract(one)} />}
           {one?.isDir && <Act icon={<ChartPie {...I} />} label="Analisar espaço" onSelect={() => openSpace(one.path)} />}
           {one?.isDir && <Act icon={<Files {...I} />} label="Encontrar duplicados" onSelect={() => openDupes(one.path)} />}
+          {one?.isDir && <Act icon={<FolderMinus {...I} />} label="Encontrar pastas vazias" onSelect={() => openEmpty(one.path)} />}
           <Act icon={<FileArchive {...I} />} label="Compactar em ZIP" onSelect={() => a.compress(items.map((i) => i.path))} />
           <QuickItems items={items} q={a.quick} />
           <CustomItems items={items} onFail={a.fail} />

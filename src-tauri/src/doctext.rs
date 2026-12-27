@@ -1,4 +1,4 @@
-//! Texto do Word antigo (.doc) e de PDF escaneado (OCR do Windows), para a busca por conteúdo.
+//! Texto do Word antigo (.doc), de PDF escaneado e de imagem (OCR do Windows), para a busca por conteúdo e a prévia.
 use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Once;
@@ -98,14 +98,74 @@ pub fn ocr_cached(path: &str) -> Option<String> {
     recall(&saved(path)?)
 }
 
-/// Lê as primeiras páginas com o OCR do Windows, no idioma do usuário. `go` é conferido entre as páginas.
-pub fn ocr_pdf(path: &str, b: &[u8], go: impl Fn() -> bool) -> Option<String> {
+/// Imagens que o OCR lê.
+pub const IMAGES: [&str; 11] = ["png", "jpg", "jpeg", "bmp", "webp", "tif", "tiff", "gif", "heic", "heif", "avif"];
+
+/// Lê a imagem ou as primeiras páginas do PDF com o OCR do Windows, no idioma do usuário. `go` é conferido entre as páginas.
+pub fn ocr_file(path: &str, b: &[u8], image: bool, go: impl Fn() -> bool) -> Option<String> {
+    if let Some(t) = ocr_cached(path) {
+        return Some(t);
+    }
     let file = saved(path);
-    let text = ocr(b, go).ok()??;
+    let text = if image { ocr_image(b).ok()? } else { ocr(b, go).ok()?? };
     if let Some(f) = file {
         let _ = remember(&f, &text); // sem gravar, só relê na próxima
     }
     Some(text)
+}
+
+/// Texto de uma imagem aberta na prévia.
+#[tauri::command]
+pub async fn image_text(path: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some(t) = ocr_cached(&path) {
+            return Ok(t);
+        }
+        let b = std::fs::read(&path).map_err(|e| format!("Não deu para ler a imagem: {e}"))?;
+        let text = ocr_image(&b).map_err(|e| format!("O Windows não conseguiu ler o texto: {}", e.message()))?;
+        if let Some(f) = saved(&path) {
+            let _ = remember(&f, &text);
+        }
+        Ok(text)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn stream_of(b: &[u8]) -> windows::core::Result<windows::Storage::Streams::InMemoryRandomAccessStream> {
+    use windows::Storage::Streams::{DataWriter, InMemoryRandomAccessStream};
+    let input = InMemoryRandomAccessStream::new()?;
+    let w = DataWriter::CreateDataWriter(&input)?;
+    w.WriteBytes(b)?;
+    w.StoreAsync()?.join()?;
+    w.DetachStream()?;
+    input.Seek(0)?;
+    Ok(input)
+}
+
+/// Uma linha por linha reconhecida. Imagem pequena é ampliada: letra miúda de print sai melhor.
+fn ocr_image(b: &[u8]) -> windows::core::Result<String> {
+    use windows::{
+        Graphics::Imaging::{BitmapAlphaMode, BitmapDecoder, BitmapPixelFormat, BitmapTransform, ColorManagementMode, ExifOrientationMode},
+        Media::Ocr::OcrEngine,
+    };
+    let engine = OcrEngine::TryCreateFromUserProfileLanguages()?;
+    let dec = BitmapDecoder::CreateAsync(&stream_of(b)?)?.join()?;
+    let (w, h) = (dec.PixelWidth()?, dec.PixelHeight()?);
+    let long = w.max(h).max(1) as f32;
+    let scale = (OcrEngine::MaxImageDimension()? as f32 / long).min(if long < 1600.0 { 2.0 } else { 1.0 });
+    let t = BitmapTransform::new()?;
+    t.SetScaledWidth(((w as f32 * scale) as u32).max(1))?;
+    t.SetScaledHeight(((h as f32 * scale) as u32).max(1))?;
+    let bmp = dec
+        .GetSoftwareBitmapTransformedAsync(BitmapPixelFormat::Bgra8, BitmapAlphaMode::Premultiplied, &t, ExifOrientationMode::RespectExifOrientation, ColorManagementMode::DoNotColorManage)?
+        .join()?;
+    let mut out = String::new();
+    for l in engine.RecognizeAsync(&bmp)?.join()?.Lines()? {
+        out.push_str(&l.Text()?.to_string_lossy());
+        out.push('\n');
+    }
+    Ok(out)
 }
 
 fn ocr(b: &[u8], go: impl Fn() -> bool) -> windows::core::Result<Option<String>> {
@@ -113,15 +173,9 @@ fn ocr(b: &[u8], go: impl Fn() -> bool) -> windows::core::Result<Option<String>>
         Data::Pdf::{PdfDocument, PdfPageRenderOptions},
         Graphics::Imaging::BitmapDecoder,
         Media::Ocr::OcrEngine,
-        Storage::Streams::{DataWriter, InMemoryRandomAccessStream},
+        Storage::Streams::InMemoryRandomAccessStream,
     };
-    let input = InMemoryRandomAccessStream::new()?;
-    let w = DataWriter::CreateDataWriter(&input)?;
-    w.WriteBytes(b)?;
-    w.StoreAsync()?.join()?;
-    w.DetachStream()?;
-    input.Seek(0)?;
-    let pdf = PdfDocument::LoadFromStreamAsync(&input)?.join()?;
+    let pdf = PdfDocument::LoadFromStreamAsync(&stream_of(b)?)?.join()?;
     let engine = OcrEngine::TryCreateFromUserProfileLanguages()?; // erro se o Windows não tiver OCR do idioma
     let max = OcrEngine::MaxImageDimension()? as f32;
     let mut out = String::new();

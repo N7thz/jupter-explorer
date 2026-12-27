@@ -13,6 +13,7 @@ import { extOf, formatCount, formatSize } from "./format";
 import { kindOf, parentOf } from "./folder";
 import { FILTERS, optsOf, searches, tagHits, typesOf, withMeta } from "./saved";
 import { useTags } from "./TagViews";
+import { useContentFolders } from "./ContentFolders";
 import { KindIcon } from "./icons";
 import { Scroll } from "./Scroll";
 import { commandText, parseQuery, removeToken } from "./searchQuery";
@@ -116,12 +117,15 @@ export function Search({ open, onOpenChange, recent, onOpen, onReveal, commands 
     });
     return () => { alive = false; };
   }, [tagKey, open]);
+  // só `conteúdo:`, sem nome: quem responde é o índice de conteúdo, se houver pasta nele
+  const folders = useContentFolders(open);
+  const canSearch = !!text || ((parsed.content?.length ?? 0) >= 3 && !!folders?.length);
   const opts = JSON.stringify(tagged ? null : optsOf(parsed, filter, disk, 200));
   useEffect(() => {
     // resposta de uma busca anterior ainda em curso não vale mais
     const id = ++seq.current;
     setReading(false);
-    if (!open || !text || tagged) { setRes(null); setErr(null); return; }
+    if (!open || !canSearch || tagged) { setRes(null); setErr(null); return; }
     const content = !!parsed.content;
     if (content) setRes(null);
     const t = setTimeout(() => {
@@ -132,7 +136,7 @@ export function Search({ open, onOpenChange, recent, onOpen, onReveal, commands 
         .finally(() => { if (id === seq.current) setReading(false); });
     }, content ? 400 : 90); // ler arquivos custa: espera parar de digitar
     return () => clearTimeout(t);
-  }, [opts, open, status?.drives.reduce((n, d) => n + d.entries, 0)]);
+  }, [opts, open, canSearch, status?.drives.reduce((n, d) => n + d.entries, 0)]);
 
   const tagFiltered = parsed.minSize != null || parsed.maxSize != null || parsed.modifiedAfter != null || !!parsed.content;
   // enquanto lê do disco: sem filtro de tamanho/data mostra já a lista das etiquetas
@@ -180,7 +184,7 @@ export function Search({ open, onOpenChange, recent, onOpen, onReveal, commands 
           <div className="q">
             <SearchIcon className="i" size={18} strokeWidth={1.75} aria-hidden />
             <CommandInput id="search-q" placeholder="Buscar arquivos e pastas em todos os discos" spellCheck={false} aria-label="Buscar" />
-            {text && res && <span className="time">{formatCount(res.total)} {res.total === 1 ? "resultado" : "resultados"} · {res.ms < 10 ? res.ms.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) : formatCount(Math.round(res.ms))} ms</span>}
+            {canSearch && res && <span className="time">{formatCount(res.total)} {res.total === 1 ? "resultado" : "resultados"} · {res.ms < 10 ? Math.abs(res.ms).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) : formatCount(Math.round(res.ms))} ms</span>}
           </div>
           {cmd == null && (
             <div className="fbar">
@@ -208,7 +212,7 @@ export function Search({ open, onOpenChange, recent, onOpen, onReveal, commands 
                   ))}
                 </div>
               )}
-              {(text || tagged) && !chips.some((c) => c.bad) && (naming == null ? (
+              {(canSearch || tagged) && !chips.some((c) => c.bad) && (naming == null ? (
                 <div className="savebar"><button className="fchip" onClick={() => setNaming(text || q)}><Bookmark size={11} aria-hidden />Salvar esta busca</button></div>
               ) : (
                 <form className="savebar" onSubmit={(e) => {
@@ -245,8 +249,8 @@ export function Search({ open, onOpenChange, recent, onOpen, onReveal, commands 
               </>
             ) : err ? (
               <div className="empty danger"><h3>A busca falhou</h3><p>{err}</p></div>
-            ) : q && !text && !tagged ? (
-              <div className="empty"><p>Os filtros precisam de ao menos parte do nome ou da pasta. Digite junto, como <span className="mono">foto &gt;1mb</span> ou <span className="mono">d:\projetos\ conteúdo:senha</span>.</p></div>
+            ) : q && !canSearch && !tagged ? (
+              <div className="empty">{parsed.content && <p>Para procurar só pelo conteúdo, inclua pastas em Configurações → Busca dentro dos arquivos e escreva ao menos 3 letras.</p>}<p>Os filtros precisam de ao menos parte do nome ou da pasta. Digite junto, como <span className="mono">foto &gt;1mb</span> ou <span className="mono">d:\projetos\ conteúdo:senha</span>.</p></div>
             ) : tagged && !hits.length ? (
               <div className="empty"><h3>Nenhum item com essa etiqueta</h3><p>Marque arquivos e pastas pelo clique direito, em Etiquetas.</p></div>
             ) : q && res && !hits.length ? (
@@ -254,6 +258,7 @@ export function Search({ open, onOpenChange, recent, onOpen, onReveal, commands 
                 <p>{res.partial
                   ? "Os filtros só olharam os primeiros 5.000 nomes que casam. Escreva mais do nome."
                   : res.unread ? unreadText(res.unread)
+                  : !text ? "Procurei dentro dos arquivos das pastas incluídas em Configurações → Busca dentro dos arquivos."
                   : <>Procurei em nomes e caminhos de {formatCount(entries)} itens{type > 0 ? ` (só ${FILTERS[type].label.toLowerCase()})` : ""}{disk ? ` no disco ${disk.slice(0, 2)}` : ""}.</>}</p>
                 {(type > 0 || disk) && <div className="acts"><button className="btn ghost" onClick={() => { setFilter(0); setDisk(""); }}>Buscar em tudo</button></div>}
               </div>

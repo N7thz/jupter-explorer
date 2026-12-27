@@ -47,3 +47,14 @@
 .dp-row { grid-template-columns: 20px minmax(0, 1fr) 128px 30px; }
 .dp-row .ib { width: 26px; height: 26px; }
 .dp-path { font-family: var(--font-mono); font-size: var(--text-mono); }
+
+/* comparar pastas */
+.sy-form { display: grid; gap: var(--s3); }
+.sy-dirs { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s4); margin-bottom: var(--s3); color: var(--text-2); }
+.sy-dirs p { margin: 0; min-width: 0; }
+.sy-dirs b { color: var(--text); }
+.sy-dirs span { display: block; font-size: var(--text-mono); color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sy-row { grid-template-columns: 20px minmax(0, 1fr) 190px 18px; }
+.sy-old { color: var(--danger); }
+.sy-note { margin: var(--s2) 0 0; font-size: var(--text-xs); color: var(--text-3); }
+.sy-note.bad { color: var(--danger); margin: 0 0 var(--s2); }

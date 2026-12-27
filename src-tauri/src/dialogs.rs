@@ -1,20 +1,24 @@
-//! Janelas "Abrir" e "Salvar como" do Windows, para a imagem de fundo e os arquivos de tema.
+//! Janelas "Abrir" e "Salvar como" do Windows, para escolher imagem de fundo e pastas e salvar temas.
 use windows::{
     Win32::{
         Foundation::{ERROR_CANCELLED, HWND},
         System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree},
-        UI::Shell::{Common::COMDLG_FILTERSPEC, FileOpenDialog, FileSaveDialog, IFileDialog, SIGDN_FILESYSPATH},
+        UI::Shell::{Common::COMDLG_FILTERSPEC, FileOpenDialog, FileSaveDialog, FOS_PICKFOLDERS, IFileDialog, SIGDN_FILESYSPATH},
     },
     core::{HSTRING, PCWSTR, w},
 };
 
-/// `save`: nome sugerido (abre "Salvar como"). None se a pessoa cancelou.
+/// `spec` vazio: escolhe pasta. `save`: nome sugerido (abre "Salvar como"). None se a pessoa cancelou.
 fn ask(owner: isize, what: &str, spec: &str, save: Option<&str>) -> windows::core::Result<Option<String>> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let d: IFileDialog = CoCreateInstance(if save.is_some() { &FileSaveDialog } else { &FileOpenDialog }, None, CLSCTX_INPROC_SERVER)?;
         let (what, spec) = (HSTRING::from(what), HSTRING::from(spec));
-        d.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: PCWSTR(what.as_ptr()), pszSpec: PCWSTR(spec.as_ptr()) }])?;
+        if spec.is_empty() {
+            d.SetOptions(d.GetOptions()? | FOS_PICKFOLDERS)?;
+        } else {
+            d.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: PCWSTR(what.as_ptr()), pszSpec: PCWSTR(spec.as_ptr()) }])?;
+        }
         if let Some(name) = save {
             d.SetFileName(&HSTRING::from(name))?;
             d.SetDefaultExtension(w!("json"))?;
@@ -45,6 +49,11 @@ async fn show(window: tauri::Window, what: &'static str, spec: &'static str, sav
 #[tauri::command]
 pub async fn pick_image(window: tauri::Window) -> Result<Option<String>, String> {
     show(window, "Imagens", "*.jpg;*.jpeg;*.png;*.webp;*.avif;*.gif;*.bmp", None).await
+}
+
+#[tauri::command]
+pub async fn pick_folder(window: tauri::Window) -> Result<Option<String>, String> {
+    show(window, "", "", None).await
 }
 
 #[tauri::command]

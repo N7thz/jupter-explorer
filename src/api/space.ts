@@ -21,3 +21,7 @@ export type DupProgress = { job: number; phase: "scan" | "partial" | "full"; don
 export const spaceScan = (job: number, path: string) => invoke<Space>("space_scan", { job, path });
 /** Arquivos idênticos (recursivo), maior economia primeiro; progresso em "dup-progress". */
 export const findDuplicates = (job: number, path: string) => invoke<Group[]>("find_duplicates", { job, path });
+
+export type EmptyProgress = { job: number; dirs: number; current: string };
+/** Pastas sem nenhum arquivo dentro, só a de cima de cada ramo; ocultas, de sistema e ".algo" ficam fora. Progresso em "empty-progress". */
+export const findEmpty = (job: number, path: string) => invoke<string[]>("find_empty", { job, path });

@@ -1,5 +1,5 @@
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
-import { Undo2 } from "lucide-react";
+import { Redo2, Undo2 } from "lucide-react";
 import { formatCount } from "./format";
 import type { Entry } from "./history";
 import { hint } from "./keys";
@@ -14,9 +14,9 @@ const time = (ms: number) => {
 };
 
 /** Últimas operações, da mais nova para a mais velha, com Desfazer em cada uma que ainda dá. `why` guarda o motivo de não ter dado. */
-export function History({ open, list, busy, why, onUndo, onReveal, onClose }: {
+export function History({ open, list, busy, why, onUndo, onRedo, onReveal, onClose }: {
   open: boolean; list: Entry[]; busy: boolean; why: Map<number, string>;
-  onUndo: (id: number) => void; onReveal: (p: string) => void; onClose: () => void;
+  onUndo: (id: number) => void; onRedo: (id: number) => void; onReveal: (p: string) => void; onClose: () => void;
 }) {
   const rows = [...list].reverse();
   return (
@@ -24,7 +24,7 @@ export function History({ open, list, busy, why, onUndo, onReveal, onClose }: {
       <DialogBackdrop className="scrim" />
       <DialogContent className="ask hist">
         <DialogTitle className="ask-t">Histórico de operações</DialogTitle>
-        <p className="ask-b hist-sub">Até as últimas 50 desta sessão. {hint("undo") ?? "Ctrl+Z"} desfaz a mais nova.</p>
+        <p className="ask-b hist-sub">Até as últimas 50 desta sessão. {hint("undo") ?? "Ctrl+Z"} desfaz a mais nova; {hint("redo") ?? "Refazer"} refaz.</p>
         <Scroll area="hist-sa" className="hist-list" role="list" aria-label="Operações">
           {!rows.length ? <div className="rb-empty">Nada feito ainda: copiar, mover, renomear, mandar para a Lixeira, converter e extrair aparecem aqui.</div>
             : rows.map((e) => {
@@ -42,7 +42,7 @@ export function History({ open, list, busy, why, onUndo, onReveal, onClose }: {
                     )}
                     {why.get(e.id) && <span className="hist-why" role="alert">{why.get(e.id)}</span>}
                   </div>
-                  {e.undone ? <span className="hist-tag">Desfeito</span>
+                  {e.undone ? <button className="btn ghost" disabled={busy} onClick={() => onRedo(e.id)}><Redo2 size={14} aria-hidden />Refazer</button>
                     : e.undo ? <button className="btn ghost" disabled={busy} onClick={() => onUndo(e.id)}><Undo2 size={14} aria-hidden />Desfazer</button>
                       : <span className="hist-tag">Sem desfazer</span>}
                 </div>

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { blocker, entry, HISTORY_MAX, itemsOf, lastUndoable, push, type Entry } from "./history";
+import { blocker, entry, HISTORY_MAX, itemsOf, lastUndoable, push, redoBlocker, type Entry } from "./history";
 
 const fs = (have: string[], bin: string[] = []) => ({
   exists: async (p: string) => have.includes(p),
@@ -44,4 +44,18 @@ test("Lixeira: precisa estar lá ainda", async () => {
 
 test("itens de um grupo", () => {
   expect(itemsOf({ kind: "group", list: [{ kind: "copy", made: ["a"] }, { kind: "trash", paths: ["b"] }] })).toEqual(["a", "b"]);
+});
+
+test("refazer: confere o contrário do que o desfazer deixou", async () => {
+  const mv = { kind: "move" as const, pairs: [{ from: "C:\\a\\x", to: "C:\\b\\x" }] };
+  const ok = fs(["C:\\a\\x"]);
+  expect(await redoBlocker(mv, ok.exists, ok.inBin)).toBeNull();
+  const busy = fs(["C:\\a\\x", "C:\\b\\x"]);
+  expect(await redoBlocker(mv, busy.exists, busy.inBin)).toContain("Já existe");
+  // substituir: o antigo voltou para o lugar da cópia, e isso não impede
+  const rep = { kind: "replace" as const, ids: ["1"], paths: ["C:\\b\\x"], inner: { kind: "copy" as const, made: ["C:\\b\\x"] } };
+  const back = fs(["C:\\b\\x"], ["C:\\b\\x"]);
+  expect(await redoBlocker(rep, back.exists, back.inBin)).toBeNull();
+  const gone = fs(["C:\\b\\x"]);
+  expect(await redoBlocker(rep, gone.exists, gone.inBin)).toContain("Lixeira");
 });

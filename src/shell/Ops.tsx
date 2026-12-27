@@ -7,13 +7,14 @@ import type { Item } from "./folder";
 import { virtualOf } from "./saved";
 import { formatCount } from "./format";
 import { Rename } from "./Rename";
-import { blocker, type Entry, entry, itemsOf, lastUndoable, push, type Undo } from "./history";
+import { blocker, type Entry, entry, itemsOf, lastUndoable, push, redoBlocker, type Undo } from "./history";
 import { History } from "./OpsHistory";
 import { fileInfo } from "../api/preview";
 import { recycleFind, recycleRestore } from "../api/organize";
 import { listDir } from "../api/fs";
 import { confirmText, isVfs, usesVfs, vfsScheme } from "./vfs";
 import { vfsDelete, vfsTransfer } from "../api/vfs";
+import type { Step } from "./sync";
 import { type Choice, type Conflict, ConflictDialog, findConflicts } from "./Conflict";
 
 const nameOf = (p: string) => p.split(/[\\/]/).pop() ?? p;
@@ -28,7 +29,8 @@ type Ask =
   | { kind: "trash"; items: Item[] }
   | { kind: "vdelete"; items: Item[] }
   | { kind: "move"; paths: string[]; dest: string }
-  | { kind: "rename"; items: Item[] };
+  | { kind: "rename"; items: Item[] }
+  | { kind: "password"; item: Item; bad: boolean };
 
 const errText = (e: unknown) => String(e).replace(/^Error: /, "");
 
@@ -45,7 +47,9 @@ export function useOps(onReveal: (path: string) => void) {
   const [histOpen, setHistOpen] = useState(false);
   const [why, setWhy] = useState(new Map<number, string>());
   const [undoing, setUndoing] = useState(false);
-  const record = (title: string, undo?: Undo, items?: string[]) => setLogBoth((l) => push(l, entry(title, items ?? itemsOf(undo), undo)));
+  /** ids do que foi desfeito, na ordem; uma operação nova esvazia (como em qualquer editor) */
+  const redoStack = useRef<number[]>([]);
+  const record = (title: string, undo?: Undo, items?: string[]) => { redoStack.current = []; setLogBoth((l) => push(l, entry(title, items ?? itemsOf(undo), undo))); };
   const busy = strip?.state === "running" || undoing;
 
   useEffect(() => {
@@ -110,7 +114,7 @@ export function useOps(onReveal: (path: string) => void) {
       }
     }
     // antigos substituídos voltam da Lixeira depois de desfeita a cópia (a desfeita vai para a Lixeira com o mesmo nome)
-    if (ids.length) undos.unshift({ kind: "replace", inner: undos.pop(), ids });
+    if (ids.length) undos.unshift({ kind: "replace", inner: undos.pop(), ids, paths: trashed });
     for (const c of merge) {
       if (s.cancelled) break;
       let inner: string[];
@@ -145,8 +149,59 @@ export function useOps(onReveal: (path: string) => void) {
     return true;
   };
 
+  /** Copia o que a comparação de pastas escolheu. A cópia fica pronta antes de o antigo sair: se algo falhar, ele continua no lugar. */
+  const sync = async (list: Step[]) => {
+    if (busy) return;
+    const id = (Date.now() % 1e9) | 0;
+    const undos: Undo[] = [];
+    const s: OpSummary = { done: [], errors: [], cancelled: false };
+    for (const [i, st] of list.entries()) {
+      setStrip({ state: "running", id, title: `Copiando para ${nameOf(st.dest) || st.dest}${list.length > 1 ? ` (pasta ${i + 1} de ${list.length})` : ""}`, total: st.paths.length });
+      try {
+        const t = await transfer(id, st.paths, st.dest, "copy");
+        s.errors.push(...t.errors);
+        const old = new Map(st.replace.map((p) => [nameOf(p).toLowerCase(), p]));
+        const swap = t.done.filter((d) => old.has(nameOf(d.from).toLowerCase()));
+        const fresh = t.done.filter((d) => !swap.includes(d));
+        if (fresh.length) { s.done.push(...fresh); undos.push({ kind: "copy", made: fresh.map((d) => d.to) }); }
+        if (swap.length) {
+          const oldOf = (d: Moved) => old.get(nameOf(d.from).toLowerCase())!;
+          const out = new Set((await trashItems(swap.map(oldOf))).done.map((d) => d.from));
+          const ok: Moved[] = [];
+          for (const d of swap) {
+            if (out.has(oldOf(d))) ok.push({ from: d.from, to: await renameItem(d.to, nameOf(oldOf(d))) });
+            else {
+              await trashItems([d.to]).catch(() => null);
+              s.errors.push({ path: oldOf(d), message: `a versão antiga não pôde ir para a Lixeira (o disco pode não ter uma) e continua no lugar; a nova ficou como “${nameOf(d.to)}” se ainda aparecer` });
+            }
+          }
+          if (ok.length) {
+            const paths = ok.map((d) => d.to);
+            s.done.push(...ok);
+            undos.push({ kind: "replace", inner: { kind: "copy", made: paths }, ids: await recycleFind(paths), paths });
+          }
+        }
+        if (t.cancelled) { s.cancelled = true; break; }
+      } catch (e) { s.errors.push({ path: st.dest, message: errText(e) }); }
+    }
+    const n = s.done.length;
+    const head = `${s.cancelled ? "Cópia cancelada · " : ""}${plural(n, "item copiado", "itens copiados")} entre as pastas`;
+    finish(s.errors.length ? `${head} · ${plural(s.errors.length, "falhou", "falharam")}` : head, s, undos.length > 1 ? { kind: "group", list: undos } : undos[0]);
+  };
+
+  /** Regra automática: move um arquivo sem perguntar; nome repetido vira "nome (2)". Devolve onde ficou. */
+  const auto = async (path: string, dest: string, title: string): Promise<string | null> => {
+    const s = await transfer((Date.now() % 1e9) | 0, [path], dest, "move").catch((e): OpSummary => ({ done: [], errors: [{ path, message: errText(e) }], cancelled: false }));
+    const undo: Undo | undefined = s.done.length ? { kind: "move", pairs: s.done } : undefined;
+    const t = undo ? title : "Uma regra não conseguiu mover o arquivo";
+    record(t, undo, undo ? undefined : [path]);
+    // não cobre o progresso de outra operação: aí fica só no histórico
+    setStrip((x) => (x?.state === "running" ? x : { state: "done", title: t, undo, errors: s.errors, reveal: s.done[0]?.to }));
+    return s.done[0]?.to ?? null;
+  };
+
   /** trabalho longo com faixa de progresso que gera um item novo (zip, pasta extraída) */
-  const make = async (title: string, total: number, work: (job: number) => Promise<string>, done: (out: string) => string) => {
+  const make = async (title: string, total: number, work: (job: number) => Promise<string>, done: (out: string) => string, handled?: (msg: string) => boolean) => {
     const id = (Date.now() % 1e9) | 0;
     setStrip({ state: "running", id, title, total });
     try {
@@ -154,10 +209,15 @@ export function useOps(onReveal: (path: string) => void) {
       finish(done(out), { done: [{ from: "", to: out }], errors: [], cancelled: false }, { kind: "copy", made: [out] });
     } catch (e) {
       const msg = errText(e);
-      if (msg === "Cancelado.") setStrip({ state: "done", title: "Cancelado", errors: [] });
+      if (handled?.(msg)) setStrip(null);
+      else if (msg === "Cancelado.") setStrip({ state: "done", title: "Cancelado", errors: [] });
       else finish("Não deu para concluir", { done: [], errors: [{ path: "", message: msg }], cancelled: false }, undefined);
     }
   };
+
+  /** compactado com senha: pergunta e tenta de novo */
+  const doExtract = (item: Item, password?: string) => make(`Extraindo ${item.name}`, 1, (job) => extract(job, item.path, password), (out) => `Extraído em ${nameOf(out)}`,
+    (msg) => { const ask = /^Senha (necessária|incorreta)/.exec(msg); if (ask) setAsk({ kind: "password", item, bad: ask[1] === "incorreta" }); return !!ask; });
 
   const doTrash = async (paths: string[]) => {
     try {
@@ -205,6 +265,28 @@ export function useOps(onReveal: (path: string) => void) {
     }
   };
 
+  /** Faz de novo o que `revert` desfez; devolve o que serve para desfazer outra vez. */
+  const again = async (u: Undo): Promise<Undo> => {
+    if (u.kind === "group") { const list: Undo[] = []; for (const x of u.list) list.push(await again(x)); return { kind: "group", list }; }
+    if (u.kind === "replace") {
+      // a cópia desfeita e o antigo têm o mesmo caminho: acha a cópia antes de o antigo voltar para a Lixeira
+      const copies = u.inner?.kind === "copy" ? await recycleFind(u.inner.made) : [];
+      const t = await trashItems(u.paths);
+      if (t.errors.length) throw t.errors[0].message;
+      const ids = await recycleFind(u.paths);
+      if (copies.length) await recycleRestore(copies);
+      return { ...u, ids, inner: u.inner && (copies.length ? u.inner : await again(u.inner)) };
+    }
+    if (u.kind === "rename") { for (const p of u.pairs) await renameItem(p.from, nameOf(p.to)); return u; }
+    if (u.kind === "copy") { await restoreItems(u.made); return u; }
+    if (u.kind === "trash") { const t = await trashItems(u.paths); if (t.errors.length) throw t.errors[0].message; return u; }
+    const byDir = new Map<string, string[]>();
+    for (const p of u.pairs) byDir.set(dirOf(p.to), [...(byDir.get(dirOf(p.to)) ?? []), p.from]);
+    const pairs: Moved[] = [];
+    for (const [dir, paths] of byDir) { const t = await transfer((Date.now() % 1e9) | 0, paths, dir, "move"); pairs.push(...t.done); if (t.errors.length) throw t.errors[0].message; }
+    return { kind: "move", pairs };
+  };
+
   const exists = (p: string) => fileInfo(p).then(() => true, () => false);
   const inBin = (paths: string[]) => recycleFind(paths).then((ids) => ids.length, () => 0);
 
@@ -222,13 +304,39 @@ export function useOps(onReveal: (path: string) => void) {
       }
       await revert(e.undo);
       setLogBoth((l) => push(l.map((x) => (x.id === id ? { ...x, undone: true } : x)), entry(`Desfeito: ${e.title}`, e.items)));
+      redoStack.current.push(id);
       setWhy((m) => { const n = new Map(m); n.delete(id); return n; });
-      setStrip({ state: "done", title: "Desfeito", sub: e.undo.kind === "copy" ? "O que foi criado foi para a Lixeira." : undefined, errors: [] });
+      setStrip({ state: "done", title: "Desfeito", sub: e.undo.kind === "copy" ? "O que foi criado foi para a Lixeira. Ctrl+Y refaz." : "Ctrl+Y refaz", errors: [] });
     } catch (err) {
       setWhy((m) => new Map(m).set(id, errText(err)));
       setStrip({ state: "done", title: "Não deu para desfazer", errors: [{ path: "", message: errText(err) }] });
     } finally { setUndoing(false); }
   };
+
+  /** Refaz uma operação desfeita, se os arquivos ainda estão como o desfazer os deixou. */
+  const redoEntry = async (id: number) => {
+    const e = logRef.current.find((x) => x.id === id);
+    if (!e?.undo || !e.undone || busy) return;
+    setUndoing(true);
+    try {
+      const b = await redoBlocker(e.undo, exists, inBin);
+      if (b) {
+        setWhy((m) => new Map(m).set(id, b));
+        setStrip({ state: "done", title: `Não dá para refazer “${e.title}”`, errors: [{ path: "", message: b }] });
+        return;
+      }
+      const undo = await again(e.undo);
+      redoStack.current = redoStack.current.filter((x) => x !== id);
+      setLogBoth((l) => push(l.map((x) => (x.id === id ? { ...x, undo, undone: false } : x)), entry(`Refeito: ${e.title}`, e.items)));
+      setWhy((m) => { const n = new Map(m); n.delete(id); return n; });
+      setStrip({ state: "done", title: "Refeito", sub: "Ctrl+Z desfaz", errors: [] });
+    } catch (err) {
+      setWhy((m) => new Map(m).set(id, errText(err)));
+      setStrip({ state: "done", title: "Não deu para refazer", errors: [{ path: "", message: errText(err) }] });
+    } finally { setUndoing(false); }
+  };
+  /** Ctrl+Y: o último que foi desfeito. */
+  const redo = () => { const id = redoStack.current[redoStack.current.length - 1]; if (id != null) redoEntry(id); };
 
   /** Ctrl+Z: a mais nova que ainda tem o que desfazer. */
   const undo = () => { const e = lastUndoable(logRef.current); if (e) undoEntry(e.id); };
@@ -269,7 +377,7 @@ export function useOps(onReveal: (path: string) => void) {
         setAsk({ kind: "rename", items: [{ name: nameOf(p), path: p, kind: "folder", modified: "", mtime: 0, size: 0, isDir: true, ext: "" }] });
       } catch (e) { setStrip({ state: "done", title: "Não deu para criar a pasta", errors: [{ path: "", message: errText(e) }] }); }
     },
-    extract: (it: Item) => { if (!busy) make(`Extraindo ${it.name}`, 1, (job) => extract(job, it.path), (out) => `Extraído em ${nameOf(out)}`); },
+    extract: (it: Item) => { if (!busy) doExtract(it); },
     compress: (paths: string[]) => {
       if (paths.length && !busy) make(`Compactando ${paths.length === 1 ? nameOf(paths[0]) : plural(paths.length, "item", "itens")}`, 1, (job) => compress(job, paths), (out) => `Compactado em ${nameOf(out)}`);
     },
@@ -279,7 +387,10 @@ export function useOps(onReveal: (path: string) => void) {
     notify: (title: string, error?: string) => setStrip({ state: "done", title, errors: error ? [{ path: "", message: error }] : [] }),
     /** registra no histórico o que outra parte do app fez (conversão): desfazer manda `made` para a Lixeira */
     recordMade: (title: string, made: string[]) => { if (made.length) record(title, { kind: "copy", made }); },
+    sync,
+    auto,
     undo,
+    redo,
     openHistory: () => setHistOpen(true),
   };
 
@@ -288,11 +399,11 @@ export function useOps(onReveal: (path: string) => void) {
       {strip && <OpsStrip s={strip} onReveal={onReveal} onClose={() => setStrip(null)}
         onCancel={() => strip.state === "running" && cancelTransfer(strip.id)}
         onUndo={() => { const e = strip.state === "done" && strip.undo ? logRef.current.find((x) => x.undo === strip.undo) : undefined; if (e) undoEntry(e.id); }} />}
-      <History open={histOpen} list={log} busy={busy} why={why} onUndo={undoEntry} onClose={() => setHistOpen(false)}
+      <History open={histOpen} list={log} busy={busy} why={why} onUndo={undoEntry} onRedo={redoEntry} onClose={() => setHistOpen(false)}
         onReveal={(p) => { setHistOpen(false); onReveal(p); }} />
       <Dialog open={!!ask} onOpenChange={(o) => { if (!o) setAsk(null); }}>
         <DialogBackdrop className="scrim" />
-        <DialogContent className="ask" initialFocus={ask?.kind === "rename" ? "#rn-0" : "[data-primary]"}>
+        <DialogContent className="ask" initialFocus={ask?.kind === "rename" ? "#rn-0" : ask?.kind === "password" ? "#zip-pw" : "[data-primary]"}>
           {ask?.kind === "trash" && (
             <Confirm title={`Mandar ${formatCount(ask.items.length)} itens para a Lixeira?`}
               body={`${ask.items.slice(0, 3).map((i) => i.name).join(", ")}${ask.items.length > 3 ? ` e mais ${formatCount(ask.items.length - 3)}` : ""}. Dá para desfazer com Ctrl+Z ou pela Lixeira do Windows.`}
@@ -308,6 +419,7 @@ export function useOps(onReveal: (path: string) => void) {
               action="Mover" onCancel={() => setAsk(null)}
               onOk={() => { setAsk(null); run(`Movendo para ${nameOf(ask.dest)}`, ask.paths, ask.dest, "move").then((ok) => { if (ok) setClip((c) => (c?.paths === ask.paths ? null : c)); }); }} />
           )}
+          {ask?.kind === "password" && <Password key={ask.item.path} name={ask.item.name} bad={ask.bad} onCancel={() => setAsk(null)} onOk={(pw) => { setAsk(null); doExtract(ask.item, pw); }} />}
           {ask?.kind === "rename" && <Rename items={ask.items} onCancel={() => setAsk(null)} onOk={(pairs) => { setAsk(null); doRename(pairs); }} />}
         </DialogContent>
       </Dialog>
@@ -325,6 +437,19 @@ function Confirm({ title, body, action, onOk, onCancel }: { title: string; body:
       <p className="ask-b">{body}</p>
       <div className="ask-a"><button className="btn ghost" onClick={onCancel}>Cancelar</button><button className="btn primary" data-primary onClick={onOk}>{action}</button></div>
     </>
+  );
+}
+
+/** Senha de um compactado: usada só nesta extração, não fica guardada. */
+function Password({ name, bad, onOk, onCancel }: { name: string; bad: boolean; onOk: (pw: string) => void; onCancel: () => void }) {
+  const [pw, setPw] = useState("");
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); if (pw) onOk(pw); }}>
+      <DialogTitle className="ask-t">“{name}” tem senha</DialogTitle>
+      <label>Senha<input id="zip-pw" className="field" type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="off" /></label>
+      <p className={`ask-err${bad ? " on" : ""}`} role="alert">{bad && "Senha incorreta. Tente de novo."}</p>
+      <div className="ask-a"><button type="button" className="btn ghost" onClick={onCancel}>Cancelar</button><button type="submit" className="btn primary" disabled={!pw}>Extrair</button></div>
+    </form>
   );
 }
 

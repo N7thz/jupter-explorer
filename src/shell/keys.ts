@@ -21,6 +21,7 @@ export const KEYS = [
   { id: "preview", label: "Mostrar ou esconder a prévia", def: ["Ctrl+P"] },
   { id: "newFolder", label: "Nova pasta", def: ["Ctrl+Shift+N"] },
   { id: "undo", label: "Desfazer a última operação", def: ["Ctrl+Z"] },
+  { id: "redo", label: "Refazer o que foi desfeito", def: ["Ctrl+Y"] },
   { id: "filter", label: "Filtrar a pasta", def: ["Ctrl+F"] },
   { id: "address", label: "Digitar um caminho", def: ["Ctrl+L", "Alt+D", "F4"] },
   { id: "selectAll", label: "Selecionar tudo", def: ["Ctrl+A"] },

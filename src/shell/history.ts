@@ -8,7 +8,7 @@ export type Undo =
   | { kind: "copy"; made: string[] }
   | { kind: "move"; pairs: Moved[] }
   /** colou substituindo: desfaz a cópia/movimento e tira os antigos da Lixeira */
-  | { kind: "replace"; inner?: Undo; ids: string[] }
+  | { kind: "replace"; inner?: Undo; ids: string[]; paths: string[] }
   /** várias etapas (mesclar pastas): desfaz da última para a primeira */
   | { kind: "group"; list: Undo[] };
 
@@ -33,6 +33,21 @@ export function itemsOf(u: Undo | undefined): string[] {
 
 const nameOf = (p: string) => p.split("\\").pop() || p;
 const dirOf = (p: string) => p.slice(0, p.lastIndexOf("\\")) || p;
+
+/** Refazer o que foi desfeito é, para conferir os arquivos, desfazer a operação contrária. */
+export function inverse(u: Undo): Undo {
+  if (u.kind === "rename" || u.kind === "move") return { kind: u.kind, pairs: u.pairs.map((p) => ({ from: p.to, to: p.from })) };
+  if (u.kind === "trash") return { kind: "copy", made: u.paths };
+  if (u.kind === "copy") return { kind: "trash", paths: u.made };
+  if (u.kind === "replace") return { ...u, inner: u.inner && inverse(u.inner) };
+  return { kind: "group", list: u.list.map(inverse) };
+}
+
+/** Motivo de não dar para refazer, ou null. Quem foi substituído está de volta no lugar, e isso não atrapalha: ele sai de novo. */
+export function redoBlocker(u: Undo, exists: (p: string) => Promise<boolean>, inBin: (paths: string[]) => Promise<number>): Promise<string | null> {
+  const back = new Set((u.kind === "group" ? u.list : [u]).flatMap((x) => (x.kind === "replace" ? x.paths : [])));
+  return blocker(inverse(u), async (p) => !back.has(p) && (await exists(p)), inBin);
+}
 
 /** Motivo de não dar mais para desfazer, ou null. `exists` diz se o caminho existe; `inBin` quantos desses caminhos estão na Lixeira. */
 export async function blocker(u: Undo, exists: (p: string) => Promise<boolean>, inBin: (paths: string[]) => Promise<number>): Promise<string | null> {

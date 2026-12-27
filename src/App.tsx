@@ -15,11 +15,15 @@ import { useQuick } from "./shell/Quick";
 import { extraValue, useLayout, useProps } from "./shell/columns";
 import { groupItems } from "./shell/groups";
 import { RecycleBin } from "./shell/RecycleBin";
-import { openDupes, openSpace, SpaceViews } from "./shell/SpaceViews";
+import { openDupes, openEmpty, openSpace, SpaceViews } from "./shell/SpaceViews";
 import { virtualOf } from "./shell/saved";
 import { Settings } from "./shell/Settings";
 import type { Theme } from "./shell/theme";
-import { ThemeBackdrop, ThemeEditor } from "./shell/Themes";
+import { useAutoRules } from "./shell/Rules";
+import { type Pair, SyncDialog } from "./shell/SyncDialog";
+import { isVfs } from "./shell/vfs";
+import { useWorkspaces } from "./shell/WorkspaceDialog";
+import { ThemeBackdrop, ThemeEditor, useThemeCommands } from "./shell/Themes";
 import { UpdateStrip } from "./shell/Update";
 import { useConvert } from "./shell/Convert";
 import { useDual } from "./shell/Dual";
@@ -237,6 +241,7 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
       else if (is(e, "hidden")) setShowHidden((v) => !v);
       else if (is(e, "newFolder")) live.current.ops.newFolder(T.pathOf(tab));
       else if (is(e, "undo") && !(e.target instanceof HTMLInputElement)) live.current.ops.undo();
+      else if (is(e, "redo") && !(e.target instanceof HTMLInputElement)) live.current.ops.redo();
       else if (is(e, "preview")) setPreviewOn((v) => !v); // Ctrl+P também tira a impressão do WebView
       else return;
       e.preventDefault();
@@ -258,6 +263,10 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
   const cursorItem = items.find((it) => it.path === sel.cursor);
   const dual = useDual({ tabs, setTabs, showHidden, cursor: sel.cursor, want, setSel, send: ops.send, open: (it) => (it.isDir ? nav.go : openFile)(it.path),
     chosen: (marked.length ? marked : cursorItem ? [cursorItem] : []).map((it) => it.path) });
+  useAutoRules(ops.auto, ops.notify);
+  const [comparing, setComparing] = useState<Pair | null>(null);
+  const themes = useThemeCommands();
+  const spaces = useWorkspaces(() => ({ tabs: T.toSaved(tabs), dual: dual.saved }), (s) => { setTabs(T.fromSaved(s.tabs, home)); dual.restore(s.dual); }, ops.notify);
   const isPinned = (p: string) => pinned.some((x) => same(x, p));
   const togglePin = (p: string) => setPinned((x) => (isPinned(p) ? (x ?? []).filter((y) => !same(y, p)) : [...(x ?? []), p]));
 
@@ -284,11 +293,14 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
     { id: "hidden", label: showHidden ? "Esconder itens ocultos" : "Mostrar itens ocultos", hint: hint("hidden"), keywords: "sistema", run: () => setShowHidden((v) => !v) },
     { id: "up", label: "Pasta acima", hint: hint("up"), keywords: "subir", run: nav.up },
     { id: "undo", label: "Desfazer a última operação", hint: hint("undo"), run: ops.undo },
+    { id: "redo", label: "Refazer o que foi desfeito", hint: hint("redo"), run: ops.redo },
     { id: "history", label: "Histórico de operações", hint: hint("history"), keywords: "desfazer operações recentes", run: ops.openHistory },
     ...(virtual ? [] : [
       { id: "space", label: "Analisar espaço desta pasta", keywords: "disco tamanho ocupa mapa maiores", run: () => openSpace(path) },
       { id: "dupes", label: "Encontrar duplicados nesta pasta", keywords: "repetidos iguais cópias hash", run: () => openDupes(path) },
+      { id: "empty", label: "Encontrar pastas vazias nesta pasta", keywords: "limpar sem arquivos", run: () => openEmpty(path) },
     ]),
+    ...(virtual || isVfs(path) ? [] : [{ id: "compare", label: dual.on ? "Comparar os dois painéis" : "Comparar esta pasta com outra", keywords: "sincronizar backup diferenças copiar pastas", run: () => setComparing(dual.pair ?? { left: path, right: "" }) }]),
     { id: "recycle", label: "Abrir a Lixeira", keywords: "restaurar apagar excluídos lixo", run: () => setRecycle(true) },
     { id: "settings", label: "Configurações", hint: hint("settings"), keywords: "preferências opções ajustes tema cores aparência", run: () => setSettings(true) },
     { id: "default-explorer", label: isDefault ? "Voltar a abrir pastas no Explorer do Windows" : "Usar o Jupter como explorador padrão",
@@ -300,6 +312,8 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
     ...(known ? ([["home", "Início", known.home], ["downloads", "Downloads", known.downloads], ["documents", "Documentos", known.documents], ["desktop", "Área de trabalho", known.desktop]] as const)
       .map(([id, name, p]) => ({ id: `go-${id}`, label: `Ir para ${name}`, keywords: "abrir pasta", run: () => nav.go(p) })) : []),
     ...drives.map((d) => ({ id: `drive-${d.root}`, label: `Ir para o disco ${d.root.replace(/\\$/, "")}${d.label ? ` (${d.label})` : ""}`, keywords: "disco unidade", run: () => nav.go(d.root) })),
+    ...spaces.commands,
+    ...themes,
   ];
 
   return (
@@ -337,9 +351,12 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
       {conv.strip}
       {ops.ui}
       {quick.ui}
+      {spaces.ui}
       <RecycleBin open={recycle} onClose={() => setRecycle(false)} onReveal={(p) => { setRecycle(false); reveal(p); }} />
       <Settings open={settings} onClose={() => setSettings(false)} dual={dual} isDefault={isDefault} onDefault={setIsDefault}
-        onEditTheme={(t) => { setSettings(false); setEditTheme(t); }} />
+        onEditTheme={(t) => { setSettings(false); setEditTheme(t); }}
+        onApplyRule={(paths, dest) => { setSettings(false); ops.send(paths, dest, "move"); }} />
+      <SyncDialog pair={comparing} onClose={() => setComparing(null)} onCopy={ops.sync} />
       <SpaceViews go={nav.go} openFile={openFile} reveal={reveal} trash={ops.trashNow} />
       <UpdateStrip />
     </div>

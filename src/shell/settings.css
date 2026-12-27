@@ -37,3 +37,6 @@
   border-radius: 0; border-top: 1px solid var(--line); background: var(--sidebar); }
 .side-set:hover { color: var(--text); }
 .side-set .kbd { margin-left: auto; }
+.set-content li { align-items: center; }
+.set-content .mono { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.set-content .ib { width: 24px; height: 24px; }

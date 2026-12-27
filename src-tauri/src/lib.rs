@@ -1,3 +1,5 @@
+mod compare;
+mod content;
 mod convert;
 mod custom;
 mod dialogs;
@@ -50,6 +52,7 @@ pub fn run() {
         })
         .setup(|app| {
             search::start(app.handle());
+            content::start(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -104,8 +107,15 @@ pub fn run() {
             quick::set_wallpaper,
             quick::file_hash,
             quick::compare_files,
+            compare::compare_dirs,
+            compare::watch_inbox,
+            content::content_folders,
+            content::set_content_folder,
+            dialogs::pick_folder,
+            doctext::image_text,
             space::space_scan,
             space::find_duplicates,
+            space::find_empty,
             props::item_props,
             custom::run_custom,
             tagid::file_ids,

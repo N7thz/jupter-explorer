@@ -66,12 +66,23 @@ impl SearchOpts {
         self.min_size.is_some() || self.max_size.is_some() || self.modified_after.is_some() || self.content.is_some()
     }
 
+    /// Casa com o nome como o índice de nomes: todos os termos, e termo com "\\" vale no caminho.
+    fn names(&self, h: &Hit, terms: &[String]) -> bool {
+        let (name, path) = (fold(&h.name), fold(&h.path));
+        terms.iter().all(|t| if t.contains('\\') { path.contains(t) } else { name.contains(t) })
+            && (self.exts.is_empty() || name.rsplit_once('.').is_some_and(|(_, e)| self.exts.iter().any(|x| x == e)))
+    }
+
     /// Item sem o metadado pedido (pasta não tem tamanho) fica de fora.
     fn keeps(&self, h: &Hit) -> bool {
         self.min_size.is_none_or(|min| h.size.is_some_and(|s| s >= min))
             && self.max_size.is_none_or(|max| h.size.is_some_and(|s| s <= max))
             && self.modified_after.is_none_or(|t| h.modified.is_some_and(|m| m >= t))
     }
+}
+
+fn wanted_drive(drives: &[String], path: &str) -> bool {
+    drives.is_empty() || drives.iter().any(|d| path.get(..d.len()).is_some_and(|p| p.eq_ignore_ascii_case(d)))
 }
 
 /// Cada busca ganha um número; a leitura de conteúdo de uma busca anterior para quando chega outra.
@@ -82,7 +93,7 @@ const CONTENT_MAX: u64 = 16 << 20;
 const OCR_FOR: Duration = Duration::from_secs(15);
 
 /// Minúsculas e sem acento, como a busca por nome.
-fn fold(s: &str) -> String {
+pub(crate) fn fold(s: &str) -> String {
     s.chars()
         .flat_map(char::to_lowercase)
         .map(|c| match c {
@@ -146,8 +157,8 @@ fn sheet_text(b: &[u8]) -> Option<String> {
 }
 
 /// Texto do arquivo: texto puro (UTF-8 ou UTF-16 com BOM), PDF, Word, Excel, PowerPoint e OpenDocument.
-/// PDF sem texto (escaneado) passa por `ocr`.
-fn text_of(h: &Hit, ocr: impl Fn(&[u8]) -> Option<String>) -> Option<String> {
+/// PDF sem texto (escaneado) e imagem passam por `ocr`, que recebe se é imagem.
+pub(crate) fn text_of(h: &Hit, ocr: impl Fn(&[u8], bool) -> Option<String>) -> Option<String> {
     if h.is_dir || h.size.is_none_or(|s| s > CONTENT_MAX) {
         return None;
     }
@@ -169,7 +180,8 @@ fn text_of(h: &Hit, ocr: impl Fn(&[u8]) -> Option<String>) -> Option<String> {
         .ok()
         .flatten()
         .filter(|t| t.chars().any(char::is_alphanumeric))
-        .or_else(|| ocr(&b)),
+        .or_else(|| ocr(&b, false)),
+        e if crate::doctext::IMAGES.contains(&e) => ocr(&b, true),
         _ => {
             if let Some(u) = b.strip_prefix(&[0xFF, 0xFE]) {
                 Some(String::from_utf16_lossy(&u.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>()))
@@ -183,7 +195,7 @@ fn text_of(h: &Hit, ocr: impl Fn(&[u8]) -> Option<String>) -> Option<String> {
 }
 
 /// Trecho de ~40 caracteres de cada lado de onde `needle` (já passado por `fold`) aparece; None se não aparece.
-fn snippet(text: &str, needle: &str) -> Option<String> {
+pub(crate) fn snippet(text: &str, needle: &str) -> Option<String> {
     let orig: Vec<char> = text.chars().collect();
     let folded: Vec<char> = fold(text).chars().collect();
     let n: Vec<char> = needle.chars().collect();
@@ -212,14 +224,18 @@ fn with_text(hits: Vec<Hit>, needle: &str, ticket: u64, ocr_for: Duration) -> Op
                 if i >= hits.len() || !current() {
                     break;
                 }
-                let ocr = |b: &[u8]| {
+                let ocr = |b: &[u8], image: bool| {
                     let path = &hits[i].path;
                     crate::doctext::ocr_cached(path).or_else(|| {
+                        // imagem é lida pelo índice de conteúdo ou em itens escolhidos a dedo: aqui atrasaria qualquer pasta de fotos
+                        if image && ocr_for != Duration::MAX {
+                            return None;
+                        }
                         if started.elapsed() >= ocr_for {
                             unread.fetch_add(1, Ordering::Relaxed);
                             return None;
                         }
-                        crate::doctext::ocr_pdf(path, b, current)
+                        crate::doctext::ocr_file(path, b, image, current)
                     })
                 };
                 if let Some(sn) = text_of(&hits[i], ocr).and_then(|t| snippet(&t, &needle)) {
@@ -463,8 +479,10 @@ pub async fn search(opts: SearchOpts, state: State<'_, SearchState>) -> Result<S
         let limit = opts.limit.unwrap_or(LIMIT);
         // o índice não guarda tamanho nem data: com filtro, pega mais candidatos e filtra depois de ler o disco
         let take = if opts.filtered() { CANDIDATES } else { limit };
-        let mut results = vec![find(&refs, &opts.query, Some(take), &opts.exts)];
-        if !remote.is_empty() {
+        // só `conteúdo:`, sem nome: responde o índice de conteúdo
+        let named = !opts.query.trim().is_empty();
+        let mut results = if named { vec![find(&refs, &opts.query, Some(take), &opts.exts)] } else { vec![] };
+        if named && !remote.is_empty() {
             let req = Request { q: opts.query.clone(), limit: Some(take), exts: opts.exts.clone(), drives: remote, status: false };
             let res = service::query(&req)
                 .map_err(|e| e.to_string())
@@ -490,16 +508,27 @@ pub async fn search(opts: SearchOpts, state: State<'_, SearchState>) -> Result<S
         r.total = r.total.saturating_sub(before - r.hits.len());
         let mut partial = false;
         let mut unread = 0;
+        let mut more = 0;
         let mut snippets = std::collections::HashMap::new();
         if opts.filtered() {
             partial = r.total > r.hits.len();
             r.hits.retain(|h| opts.keeps(h));
             if let Some(c) = opts.content.as_deref().filter(|c| !c.trim().is_empty()) {
+                // pastas do índice de conteúdo respondem por ele; o resto é lido na hora
+                let terms: Vec<String> = fold(&opts.query).split_whitespace().map(String::from).collect();
+                let (known, all) = if crate::content::can(c) {
+                    crate::content::find(c, |h| opts.names(h, &terms) && opts.keeps(h) && wanted_drive(&opts.drives, &h.path), take)?
+                } else {
+                    (vec![], 0)
+                };
+                let seen: std::collections::HashSet<&str> = known.iter().map(|(h, _)| h.path.as_str()).collect();
+                r.hits.retain(|h| !seen.contains(h.path.as_str()) && !(crate::content::can(c) && crate::content::covers(&h.path)));
                 let (found, left) = with_text(std::mem::take(&mut r.hits), c, ticket, OCR_FOR).ok_or("Busca substituída por outra.")?;
                 unread = left;
-                (r.hits, snippets) = found.into_iter().map(|(h, s)| (h.clone(), (h.path, s))).unzip();
+                more = all - known.len();
+                (r.hits, snippets) = known.into_iter().chain(found).map(|(h, s)| (h.clone(), (h.path, s))).unzip();
             }
-            r.total = r.hits.len();
+            r.total = r.hits.len() + more;
             r.hits.truncate(limit);
         }
         Ok(SearchResponse { result: r, partial, unread, snippets })
@@ -583,7 +612,7 @@ mod tests {
         z.write_all("<w:document><w:p><w:r><w:t>Contrato &amp; anexo</w:t></w:r></w:p><w:p><w:t>Cláusula 3</w:t></w:p></w:document>".as_bytes()).unwrap();
         z.finish().unwrap();
         let h = Hit { path: p.to_string_lossy().into(), name: "c.docx".into(), is_dir: false, size: Some(10), modified: None };
-        let t = text_of(&h, |_| None).unwrap();
+        let t = text_of(&h, |_, _| None).unwrap();
         assert_eq!(snippet(&t, "clausula").as_deref(), Some("Contrato & anexo Cláusula 3"));
         assert_eq!(snippet(&t, "nada"), None);
         assert!(snippet(&"x".repeat(100), "xx").unwrap().ends_with('…'));
@@ -607,9 +636,9 @@ mod tests {
             z.write_all(x.as_bytes()).unwrap();
         }
         z.finish().unwrap();
-        assert_eq!(snippet(&text_of(&hit("a.xlsx"), |_| None).unwrap(), "orcamento 42").as_deref(), Some("Orçamento 42"));
+        assert_eq!(snippet(&text_of(&hit("a.xlsx"), |_, _| None).unwrap(), "orcamento 42").as_deref(), Some("Orçamento 42"));
         std::fs::write(dir.join("a.pdf"), "%PDF-1.4 sem texto").unwrap();
-        assert_eq!(text_of(&hit("a.pdf"), |_| Some("do ocr".into())).as_deref(), Some("do ocr"));
+        assert_eq!(text_of(&hit("a.pdf"), |_, _| Some("do ocr".into())).as_deref(), Some("do ocr"));
         // tempo esgotado: conta como não lido (sem avançar o GEN, que cancelaria a busca do outro teste)
         let ticket = GEN.load(Ordering::Relaxed);
         if let Some((v, unread)) = with_text(vec![hit("a.pdf")], "x", ticket, Duration::ZERO) {

@@ -233,6 +233,57 @@ pub async fn find_duplicates(app: AppHandle, ops: State<'_, OpsState>, job: u32,
     self::job(&ops, job, move |stop| duplicates(Path::new(&path), &stop, Ticker { app: Some(&app), event: "dup-progress", job, last: Instant::now() })).await
 }
 
+// ---------- pastas vazias ----------
+
+/// Pastas que programas esperam encontrar mesmo vazias: contam como conteúdo.
+const KEEP_EMPTY: [&str; 5] = ["node_modules", "windows", "program files", "program files (x86)", "programdata"];
+
+/// Acrescenta em `out` as pastas de cima sem nenhum arquivo dentro (só outras vazias). Devolve se `dir` é uma delas.
+/// Na dúvida não é vazia: oculta, de sistema, começando com ".", link, junção ou sem permissão.
+fn empties(dir: &Path, stop: &AtomicBool, seen: &mut dyn FnMut(&Path), out: &mut Vec<String>) -> Result<bool, String> {
+    use std::os::windows::fs::MetadataExt;
+    if stop.load(Ordering::Relaxed) {
+        return Err(CANCELLED.into());
+    }
+    seen(dir);
+    let Ok(rd) = std::fs::read_dir(dir) else { return Ok(false) };
+    let from = out.len();
+    let mut empty = true;
+    for e in rd {
+        let Ok(e) = e else { empty = false; continue };
+        let name = e.file_name().to_string_lossy().to_lowercase();
+        // 0x2 oculto, 0x4 sistema, 0x400 link ou junção
+        let plain = e.metadata().is_ok_and(|m| m.is_dir() && m.file_attributes() & 0x406 == 0) && !name.starts_with('.') && !KEEP_EMPTY.contains(&name.as_str());
+        if !plain || !empties(&e.path(), stop, seen, out)? {
+            empty = false;
+        }
+    }
+    if empty {
+        out.truncate(from); // as de dentro vão junto com esta
+        out.push(dir.to_string_lossy().into_owned());
+    }
+    Ok(empty)
+}
+
+/// Pastas vazias dentro de `path` (sem contar ela mesma). Progresso em "empty-progress" ({job, dirs, current}).
+#[tauri::command]
+pub async fn find_empty(app: AppHandle, ops: State<'_, OpsState>, job: u32, path: String) -> Result<Vec<String>, String> {
+    self::job(&ops, job, move |stop| {
+        let root = Path::new(&path);
+        if !root.is_dir() {
+            return Err("A pasta não existe mais.".into());
+        }
+        let mut t = Ticker { app: Some(&app), event: "empty-progress", job, last: Instant::now() };
+        let (mut out, mut dirs) = (vec![], 0u64);
+        if empties(root, &stop, &mut |d| { dirs += 1; t.tick(serde_json::json!({ "dirs": dirs, "current": d.to_string_lossy() })) }, &mut out)? {
+            // tudo aqui é vazio: a pasta pedida fica, saem as de dentro
+            out = std::fs::read_dir(root).map_err(|e| e.to_string())?.flatten().map(|e| e.path().to_string_lossy().into_owned()).collect();
+        }
+        Ok(out)
+    })
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -260,6 +311,19 @@ mod tests {
         assert_eq!(s.root.kids[0].size, 600);
         assert_eq!(s.biggest.iter().map(|b| b.size).collect::<Vec<_>>(), [500, 300, 100]);
         assert!(scan(&d, &AtomicBool::new(true), quiet()).is_err());
+    }
+
+    #[test]
+    fn acha_pastas_vazias() {
+        let d = tmp("vazias");
+        std::fs::create_dir_all(d.join("a").join("b").join("c")).unwrap(); // só pastas: sai a de cima
+        std::fs::create_dir_all(d.join("sub").join("x")).unwrap();
+        std::fs::write(d.join("sub").join("f"), "").unwrap(); // arquivo de 0 byte é conteúdo
+        std::fs::create_dir_all(d.join("repo").join(".git").join("refs")).unwrap();
+        let mut out = vec![];
+        assert!(!empties(&d, &AtomicBool::new(false), &mut |_| {}, &mut out).unwrap());
+        out.sort();
+        assert_eq!(out, [d.join("a"), d.join("sub").join("x")].map(|p| p.to_string_lossy().into_owned()));
     }
 
     #[test]

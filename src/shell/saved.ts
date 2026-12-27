@@ -89,7 +89,7 @@ export async function listVirtual(path: string): Promise<Item[]> {
     const s = saved.find((x) => same(x.name, v.name));
     if (!s) throw `A pasta não existe mais: a busca salva “${v.name}” foi apagada.`;
     q = parseQuery(s.query);
-    hits = tagHits(tags.get(), q, typesOf(q, s.filter)) ?? (q.text ? (await search(optsOf(q, s.filter, s.disk, LIMIT))).hits : []);
+    hits = tagHits(tags.get(), q, typesOf(q, s.filter)) ?? (q.text || q.content ? (await search(optsOf(q, s.filter, s.disk, LIMIT))).hits : []);
   }
   return (await withMeta(hits, q)).map(toItem);
 }

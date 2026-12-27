@@ -23,6 +23,15 @@ const I = { size: 16, strokeWidth: 1.5, "aria-hidden": true } as const;
 const INITIAL = fromOld(load("theme", "system"), load("gradient", "soft"), load("gradColors", ["#7C3AED", "#06B6D4"]));
 export const useThemes = () => usePref<Themes>("themes", INITIAL);
 
+/** Um comando do Ctrl+K por tema do modo em uso. */
+export function useThemeCommands() {
+  const [s, setS] = useThemes();
+  const win = useWindowsSide();
+  const side = s.mode === "system" ? win : s.mode;
+  const now = themeFor(s, side).id;
+  return allThemes(s).filter((t) => sideOf(t) === side).map((t) => ({ id: `theme-${t.id}`, label: `Tema: ${t.name}`, keywords: "tema cores aparência trocar", hint: t.id === now ? "em uso" : undefined, run: () => setS((x) => choose(x, t)) }));
+}
+
 const light = matchMedia("(prefers-color-scheme: light)");
 const useWindowsSide = (): Side => useSyncExternalStore((f) => { light.addEventListener("change", f); return () => light.removeEventListener("change", f); }, () => (light.matches ? "light" : "dark"));
 

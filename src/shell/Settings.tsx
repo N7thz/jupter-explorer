@@ -15,8 +15,10 @@ import { Scroll } from "./Scroll";
 import { Switch as SdkSwitch, SwitchThumb } from "@ui-sdk/react/switch";
 import { Check, Seg } from "./controls";
 import { ActionsSection, ShortcutsSection } from "./SettingsMore";
+import { ContentSection } from "./ContentFolders";
 import { hint } from "./keys";
 import type { Theme } from "./theme";
+import { RulesSection } from "./Rules";
 import { ThemeSection, useLegible } from "./Themes";
 import "./settings.css";
 
@@ -32,6 +34,8 @@ type Props = {
   isDefault: boolean;
   onDefault: (on: boolean) => void;
   onEditTheme: (t: Theme) => void;
+  /** "Aplicar agora" de uma regra: move o que já está na pasta */
+  onApplyRule: (paths: string[], dest: string) => void;
 };
 
 function Switch({ label, hint, on, onChange, disabled }: { label: string; hint?: string; on: boolean; onChange: (on: boolean) => void; disabled?: boolean }) {
@@ -48,7 +52,7 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
 }
 
 /** Configurações: reúne as preferências do app; tudo vale na hora e fica salvo. */
-export function Settings({ open, onClose, dual, isDefault, onDefault, onEditTheme }: Props) {
+export function Settings({ open, onClose, dual, isDefault, onDefault, onEditTheme, onApplyRule }: Props) {
   const colors = useLegible();
   const [view, setView] = usePref<View>("view", "list");
   const [hidden, setHidden] = usePref("hidden", false);
@@ -157,6 +161,7 @@ export function Settings({ open, onClose, dual, isDefault, onDefault, onEditThem
                 ))}
               </ul>
             ) : <p className="set-note">Nenhum disco indexado ainda.</p>)}
+            <ContentSection open={open} />
           </section>
 
           <section>
@@ -176,6 +181,7 @@ export function Settings({ open, onClose, dual, isDefault, onDefault, onEditThem
 
           <ShortcutsSection />
           <ActionsSection />
+          <RulesSection onApply={onApplyRule} />
 
           <section>
             <h3>Sistema</h3>

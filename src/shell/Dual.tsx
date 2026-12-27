@@ -12,7 +12,7 @@ import { isMainWindow } from "./windows";
 import { Scroll } from "./Scroll";
 import "./panes.css";
 
-type Saved = { other: { paths: string[]; active: number }; right: boolean };
+export type Saved = { other: { paths: string[]; active: number }; right: boolean };
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const BY_NAME: Sort = { col: "name", desc: false };
 type View = "list" | "grid" | "columns";
@@ -143,6 +143,11 @@ export function useDual({ tabs, setTabs, showHidden, cursor, want, setSel, chose
   return {
     on: !!other,
     toggle,
+    /** pastas dos dois painéis, da esquerda para a direita */
+    pair: otherPath ? (right ? { left: otherPath, right: T.pathOf(T.activeTab(tabs)) } : { left: T.pathOf(T.activeTab(tabs)), right: otherPath }) : null,
+    /** o segundo painel como vai para o disco, e a volta (espaços de trabalho) */
+    saved: (other ? { other: T.toSaved(other), right } : null) as Saved | null,
+    restore: (s: Saved | null) => { otherCursor.current = null; setOther(s ? T.fromSaved(s.other, s.other.paths[0]) : null); setRight(s?.right ?? false); },
     cls: other ? ` dual${right ? " right" : ""}` : "",
     ui: other && <OtherPane tabs={other} showHidden={showHidden} cursor={otherCursor.current} onActivate={activate} />,
   };
