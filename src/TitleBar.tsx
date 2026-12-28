@@ -54,12 +54,15 @@ export function TitleBar({ tabs, onActivate, onClose: closeNow, onNew, onDuplica
     return () => { off.then((f) => f()); };
   }, []);
 
+  // a biblioteca só rola até a aba ativa na troca; isto cobre a abertura do app
+  useEffect(() => { document.querySelector(`[data-tab="${tabs.active}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [tabs.active]);
+
   return (
     <header className="top" data-tauri-drag-region>
       <Menu>
       <MenuContextTrigger className="tabctx" onContextMenuCapture={(e) => setMenuFor((e.target as HTMLElement).closest<HTMLElement>("[data-tab]")?.dataset.tab ?? null)}>
       <Tabs value={tabs.active} onValueChange={(v) => onActivate(String(v))}>
-        <TabsList aria-label="Pastas abertas" className="tabs">
+        <TabsList aria-label="Pastas abertas" className="tabs" onWheel={(e) => { e.currentTarget.scrollLeft += e.deltaY; }}>
           {tabs.tabs.map((t) => {
             const p = pathOf(t);
             const isRoot = crumbsOf(p).length === 1;

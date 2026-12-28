@@ -134,6 +134,17 @@ await test("espaço de trabalho", async () => {
   await pref("tabs", { paths: [dir], active: 0 });
 });
 
+await test("muitas abas", async () => {
+  await pref("tabs", { paths: Array(40).fill(dir), active: 39 }); await reload();
+  ok(await until(`document.querySelectorAll('[role="tab"]').length===40`), "não abriu as 40 abas"); await shot("muitas-abas");
+  const inside = (sel) => js(`(()=>{const r=document.querySelector(${S(sel)}).getBoundingClientRect();return r.width>0&&r.left>=0&&r.right<=innerWidth+1})()`);
+  ok(await inside(".winctl"), "os botões da janela saíram da tela"); ok(await inside(".newtab"), "o botão de nova aba saiu da tela");
+  ok(await inside(".tab[data-selected]"), "a aba ativa não está visível");
+  await js(`document.querySelector(".tabs").dispatchEvent(new WheelEvent("wheel",{deltaY:-99999,bubbles:true}))`);
+  ok(await until(`document.querySelector(".tabs").scrollLeft===0`), "a roda do mouse não rola as abas");
+  await pref("tabs", { paths: [dir], active: 0 });
+});
+
 await test("tema pelo Ctrl+K", async () => {
   await command("Tema: Preto puro");
   ok(await until(`getComputedStyle(document.documentElement).getPropertyValue("--bg").trim()==="#000000"`), "o tema não mudou");

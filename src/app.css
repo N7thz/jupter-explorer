@@ -66,10 +66,12 @@ input { font: inherit; color: inherit; }
 
 /* barra de título com abas */
 .top { grid-area: top; display: flex; align-items: flex-end; gap: 2px; padding-left: var(--s2); border-bottom: 1px solid var(--line); min-width: 0; }
-.tabs { display: flex; align-items: flex-end; gap: 2px; min-width: 0; }
+/* muitas abas: encolhem até o mínimo e depois a lista rola, sem empurrar os botões da janela */
+.tabctx > * { min-width: 0; }
+.tabs { display: flex; align-items: flex-end; gap: 2px; min-width: 0; padding: 1px 1px 0; overflow: auto hidden; scrollbar-width: none; }
 .tab {
   display: flex; align-items: center; gap: var(--s2); height: 32px; padding: 0 var(--s2) 0 var(--s3);
-  max-width: 210px; border-radius: 8px 8px 0 0; color: var(--text-2); position: relative;
+  min-width: 96px; max-width: 210px; border-radius: 8px 8px 0 0; color: var(--text-2); position: relative;
 }
 .tab svg { flex-shrink: 0; }
 .tab span:not(.x) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -80,8 +82,8 @@ input { font: inherit; color: inherit; }
 .tab .x:hover { background: var(--hover); opacity: 1; }
 .newtab { height: 32px; width: 32px; display: grid; place-items: center; color: var(--text-3); border-radius: 8px; flex-shrink: 0; }
 .newtab:hover { background: var(--hover); color: var(--text); }
-.drag { flex: 1; align-self: stretch; }
-.winctl { display: flex; align-self: stretch; }
+.drag { flex: 1 0 40px; align-self: stretch; }
+.winctl { display: flex; align-self: stretch; flex-shrink: 0; }
 .winctl button { width: 46px; display: grid; place-items: center; color: var(--text-2); transition: background var(--dur-fast) var(--ease); }
 .winctl button:hover { background: var(--hover); color: var(--text); }
 .winctl button.close:hover { background: #C42B1C; color: #fff; }
