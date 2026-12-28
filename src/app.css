@@ -83,6 +83,10 @@ input { font: inherit; color: inherit; }
 .newtab { height: 32px; width: 32px; display: grid; place-items: center; color: var(--text-3); border-radius: 8px; flex-shrink: 0; }
 .newtab:hover { background: var(--hover); color: var(--text); }
 .drag { flex: 1 0 40px; align-self: stretch; }
+.updbtn { height: 28px; min-width: 32px; padding: 0 var(--s2); margin-right: var(--s1); align-self: center; flex-shrink: 0; display: flex; align-items: center; justify-content: center; gap: var(--s1); border-radius: var(--r-row); color: var(--text-2); font-size: var(--text-sm); white-space: nowrap; }
+.updbtn:hover:not([disabled]) { background: var(--hover); color: var(--text); }
+.updbtn.new, .updbtn.new:hover:not([disabled]) { color: var(--accent); font-weight: 500; }
+.updbtn.bad { color: var(--danger); }
 .winctl { display: flex; align-self: stretch; flex-shrink: 0; }
 .winctl button { width: 46px; display: grid; place-items: center; color: var(--text-2); transition: background var(--dur-fast) var(--ease); }
 .winctl button:hover { background: var(--hover); color: var(--text); }

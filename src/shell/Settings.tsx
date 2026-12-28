@@ -91,7 +91,7 @@ export function Settings({ open, onClose, dual, isDefault, onDefault, onEditThem
   const findUpdate = () => {
     setUpd({ busy: true });
     checkNow()
-      .then((v) => setUpd({ msg: v ? `Jupter ${v} disponível: instale pela faixa de baixo.` : "Você está na versão mais nova." }))
+      .then((v) => setUpd({ msg: v ? `Jupter ${v} disponível: instale pelo botão na barra de título.` : "Você está na versão mais nova." }))
       .catch((e) => setUpd({ msg: `Não deu para procurar: ${e}` }));
   };
   useEffect(() => { if (open) { setUpd({}); setDefErr(null); } }, [open]);

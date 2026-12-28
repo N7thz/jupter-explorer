@@ -74,7 +74,7 @@ Os da janela e da lista podem ser trocados em Configurações → Atalhos; a tab
 ## Explorador padrão e atualizações
 
 - **Explorador padrão.** No Ctrl+K, o comando "Usar o Jupter como explorador padrão" faz pastas, discos e Win+E abrirem no Jupter (numa aba nova da janela que já está aberta). Mexe só no registro do seu usuário (`HKCU\Software\Classes`), guarda o que havia antes e devolve tudo ao desligar pelo mesmo comando. Só liga no app instalado em Arquivos de Programas.
-- **Atualizações.** O app instalado procura versão nova nas releases do GitHub alguns segundos depois de abrir e oferece "Instalar e reiniciar". As versões são assinadas: o app só aceita um instalador assinado com a chave do projeto.
+- **Atualizações.** O app instalado procura versão nova nas releases do GitHub alguns segundos depois de abrir. O botão na barra de título (também no Ctrl+K, "Procurar atualizações") procura na hora; com versão nova, vira o botão que instala e reinicia. As versões são assinadas: o app só aceita um instalador assinado com a chave do projeto.
 
 ## Rodar e compilar
 

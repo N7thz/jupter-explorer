@@ -5,6 +5,7 @@ import { Menu, MenuContent, MenuContextTrigger, MenuItem, MenuItemIcon, MenuSepa
 import { AppWindow, Copy, CopyPlus, HardDrive, Minus, Plus, Square, X } from "lucide-react";
 import { crumbsOf, nameOf } from "./shell/folder";
 import { KindIcon } from "./shell/icons";
+import { UpdateButton } from "./shell/Update";
 import { pathOf, type TabsState } from "./shell/tabs";
 import "./shell/nav.css";
 
@@ -95,6 +96,7 @@ export function TitleBar({ tabs, onActivate, onClose: closeNow, onNew, onDuplica
       </Menu>
       <button className="newtab" aria-label="Nova aba (Ctrl+T)" onClick={onNew}><Plus size={16} {...I} /></button>
       <div className="drag" data-tauri-drag-region />
+      <UpdateButton />
       <div className="winctl">
         <button aria-label="Minimizar" onClick={() => win.minimize()}><Minus size={14} {...I} /></button>
         <button aria-label={maximized ? "Restaurar" : "Maximizar"} onClick={() => win.toggleMaximize()}>

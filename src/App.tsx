@@ -24,7 +24,7 @@ import { type Pair, SyncDialog } from "./shell/SyncDialog";
 import { isVfs } from "./shell/vfs";
 import { useWorkspaces } from "./shell/WorkspaceDialog";
 import { ThemeBackdrop, ThemeEditor, useThemeCommands } from "./shell/Themes";
-import { UpdateStrip } from "./shell/Update";
+import { requestUpdateCheck } from "./shell/Update";
 import { useConvert } from "./shell/Convert";
 import { useDual } from "./shell/Dual";
 import { emptySelection, filterByName, keepOnly, type Mods, moveCursor, pick, type Selection, selectAll, single } from "./shell/selection";
@@ -303,6 +303,7 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
     ...(virtual || isVfs(path) ? [] : [{ id: "compare", label: dual.on ? "Comparar os dois painéis" : "Comparar esta pasta com outra", keywords: "sincronizar backup diferenças copiar pastas", run: () => setComparing(dual.pair ?? { left: path, right: "" }) }]),
     { id: "recycle", label: "Abrir a Lixeira", keywords: "restaurar apagar excluídos lixo", run: () => setRecycle(true) },
     { id: "settings", label: "Configurações", hint: hint("settings"), keywords: "preferências opções ajustes tema cores aparência", run: () => setSettings(true) },
+    ...(import.meta.env.PROD ? [{ id: "update", label: "Procurar atualizações", keywords: "versão nova atualizar instalar", run: requestUpdateCheck }] : []),
     { id: "default-explorer", label: isDefault ? "Voltar a abrir pastas no Explorer do Windows" : "Usar o Jupter como explorador padrão",
       keywords: "win+e padrão pastas windows explorer", hint: isDefault ? "ligado" : undefined,
       run: () => setDefaultExplorer(!isDefault)
@@ -358,7 +359,6 @@ function Explorer({ tabs, setTabs, known, pinned, setPinned, recent, setRecent, 
         onApplyRule={(paths, dest) => { setSettings(false); ops.send(paths, dest, "move"); }} />
       <SyncDialog pair={comparing} onClose={() => setComparing(null)} onCopy={ops.sync} />
       <SpaceViews go={nav.go} openFile={openFile} reveal={reveal} trash={ops.trashNow} />
-      <UpdateStrip />
     </div>
     </>
   );
